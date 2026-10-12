@@ -68,7 +68,7 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
-      "versionCode": 34
+      "versionCode": 35
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -87,6 +87,7 @@
         }
       ],
       "./plugins/withUploadSigning",
+      "./plugins/withReleaseArchitectures",
       [
         "expo-splash-screen",
         {

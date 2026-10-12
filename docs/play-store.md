@@ -87,7 +87,7 @@ before promoting.
 
 ### Release notes
 
-1.6.1 (versionCode 34: combines the 1.6.0 fixes, new game features and the
+1.6.1 (versionCode 35: combines the 1.6.0 fixes, new game features and the
 previously local large-text/display-zoom fixes; code 33 was used on a test phone) -
 - Added configurable bot strength, the optional double-win rule, and a Statistics
   screen with lifetime and head-to-head results. Online bot strength and the
