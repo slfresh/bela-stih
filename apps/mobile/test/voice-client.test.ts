@@ -150,7 +150,9 @@ describe('the app around it', () => {
 
   it("plays each clip at the game's volume, lets it go when it ends, the game sounds dipped meanwhile", () => {
     const p = src('voice/useVoicePlayback.ts');
-    expect(p).toMatch(/playback = playClip\(src\.uri, masterVolume\(\), stop, \(\) => onPlayedRef\.current\?\.\(clip\.id\)\);/);
+    // 1.6.0: at the voice volume, levelled by the sender's header; the receipt goes when the clip has ENDED,
+    // never for one the player could not play (voice-r1.test.ts runs both players).
+    expect(p).toMatch(/playback = playClip\(src\.uri, masterVolume\(\) \* voiceVolume\(\) \* gainForLoudness\(clip\.loudness\), \(heard\) => \{\s*if \(heard\) onPlayedRef\.current\?\.\(clip\.id\);\s*stop\(\);\s*\}\);/);
     expect(p).toMatch(/playback\?\.stop\(\);\s*src\?\.release\(\);/);
     // What a killed app left in the cache goes as the screen opens, before any clip can come.
     expect(p).toMatch(/useEffect\(\(\) => sweepVoiceFiles\(\), \[\]\);/);
@@ -158,13 +160,14 @@ describe('the app around it', () => {
     expect(p).toMatch(/setSfxDuck\(1\);/);
     // A clip that never says it is done still lets the next one go.
     expect(p).toMatch(/timer = setTimeout\(stop, clip\.ms \+ FINISH_SLACK_MS\);/);
-    expect(src('audio.ts')).toMatch(/gain \* master \* duck \* \(opts\.gain \?\? 1\)/);
+    // 1.6.0: the lower of two dips - a clip playing, or this player's own microphone open.
+    expect(src('audio.ts')).toMatch(/gain \* master \* Math\.min\(clipDuck, micDuck\) \* \(opts\.gain \?\? 1\)/);
   });
 
   it("keeps the recorder with the online screen, so the table's rows cannot take a take with them", () => {
     const o = src('net/OnlineGame.tsx');
     expect(o).toMatch(/const mic = useVoiceRecorder\(/);
-    expect(o).toMatch(/mic=\{voiceHere \? mic : undefined\}/);
+    expect(o).toMatch(/mic=\{voiceHere \? gatedMic : undefined\}/);
     // Voice switched off mid-take: dropped, and never sent.
     expect(o).toMatch(/if \(!voiceHereRef\.current\) return;\s*sendVoice\(take\);\s*sentStarted\(\);/);
     expect(o).toMatch(/if \(!voiceHere\) void finishTake\(false\);/);
@@ -180,7 +183,7 @@ describe('the app around it', () => {
   it('never leaves a microphone open or a take on the phone', () => {
     const r = src('voice/useVoiceRecorder.ts');
     // Opened but would not record: closed again.
-    expect(r).toMatch(/if \(prepared\) \{\s*try \{\s*await recorder\.stop\(\);/);
+    expect(r).toMatch(/if \(prepared\) \{\s*try \{\s*(?:stopMetering\(\);\s*)?await recorder\.stop\(\);/);
     // The screen closing mid-take: the file by the name kept at the start, whatever the recorder says.
     expect(r).toMatch(/takeUri\.current = Platform\.OS === 'web' \? null : recorder\.uri;/);
     expect(r).toMatch(/void recorder\.stop\(\)\.catch\(\(\) => \{\}\);[\s\S]{0,120}dropTake\(takeUri\.current\);/);
@@ -364,7 +367,7 @@ describe('the table, with voice', () => {
   it("leaves the faces' toggle where it was before there was a mic", () => {
     // Portrait: the mic left of it, a spacer as wide right of it, the row centred.
     expect(t).toMatch(
-      /<View style=\{styles\.actionsRow\}>\s*\{micButton\}\s*\{tapTake && micButton \? micCancel\(EMOTE_TOGGLE, [^\n]*\) : emoteToggle\}\s*\{micButton && <View style=\{styles\.micBalance\} \/>\}/,
+      /contentContainerStyle=\{styles\.actionsRow\}[\s\S]*?>\s*\{micButton\}\s*\{tapTake && micButton \? micCancel\(EMOTE_TOGGLE, [^\n]*\) : emoteToggle\}\s*\{micButton && <View style=\{styles\.micBalance\} \/>\}/,
     );
     expect(t).toMatch(/micBalance: \{ width: EMOTE_TOGGLE, height: EMOTE_TOGGLE \}/);
     // Sideways: the toggle keeps the rail's left edge.
@@ -405,8 +408,8 @@ describe('the table, with voice', () => {
 
   it('hears nothing where voice is off, at the table or in Settings', () => {
     const o = src('net/OnlineGame.tsx');
-    expect(o).toMatch(/const voiceHere = settings\.voice && net\.voiceOn;/);
-    expect(o).toMatch(/mic=\{voiceHere \? mic : undefined\}/);
+    expect(o).toMatch(/const voiceHere = settings\.voice && net\.voiceOn && cfg\.voice;/);
+    expect(o).toMatch(/mic=\{voiceHere \? gatedMic : undefined\}/);
     expect(o).toMatch(/\(s\) => net\.hidden\.includes\(s\) \|\| net\.muted\.includes\(s\),/);
     // The host's switch in the lobby, as the other rules.
     expect(o).toMatch(/label=\{ui\.voiceRule\}\s*host=\{isHost\}/);

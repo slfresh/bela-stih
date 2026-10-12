@@ -9,7 +9,7 @@ import { font, theme } from '../theme';
 export { Panel } from '../ui/Panel';
 
 /** The version shown in settings; keep in step with app.json. */
-export const APP_VERSION = '1.5.2';
+export const APP_VERSION = '1.6.1';
 
 /**
  * The frame every secondary screen (shop, settings, profile) shares: a back
@@ -33,7 +33,7 @@ export function ScreenShell({
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: room().page }]}>
       <View style={styles.header}>
-        <PressScale onPress={onBack} hitSlop={12} accessibilityLabel={backLabel} style={styles.backButton}>
+        <PressScale onPress={onBack} hitSlop={12} accessibilityLabel={backLabel} testID="back" style={styles.backButton}>
           <Chevron size={28} />
         </PressScale>
         <Text style={styles.title}>{title}</Text>

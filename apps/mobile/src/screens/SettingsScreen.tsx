@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Linking, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { PressScale } from '../ui/PressScale';
 import { Button } from '../ui/Button';
@@ -6,7 +6,8 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useBackCloses } from '../ui/backGuard';
 import type { Lang } from '@belot/i18n';
 import type { PlayerProfile } from '@belot/progression';
-import { resetProfile, type Settings, VOLUME_OPTIONS } from '../storage';
+import { loadBlocked, resetProfile, saveBlocked, type Settings, VOLUME_OPTIONS } from '../storage';
+import { withoutBlock } from '../identity';
 import { room, setDeckStyle } from '../cosmetics';
 import { PlayingCard } from '../PlayingCard';
 import { playSfx, setMasterVolume, setSoundEnabled } from '../audio';
@@ -14,6 +15,7 @@ import { font, ink, radius, space, surface, theme, type } from '../theme';
 import { APP_VERSION, Panel, ScreenShell } from './common';
 import { botLevelName, modeName, PLAY_MODES } from '../playMode';
 import { BOT_LEVELS } from '@belot/bots';
+import { runGolden } from '../../../../packages/engine/test/golden/run';
 
 const LOCALES: ReadonlyArray<{ id: Settings['locale']; label: string }> = [
   { id: 'hr', label: 'Hrvatski' },
@@ -44,6 +46,47 @@ export function SettingsScreen({
 }) {
   const ui = lang.s.ui;
   const [asking, setAsking] = useState(false);
+  // Players blocked on this device (identity.ts), with a way back.
+  const [blocked, setBlocked] = useState(loadBlocked);
+  // Dijagnostika (1.6.0): five taps on the version line. Its one tool replays the
+  // golden corpus (packages/engine/test/golden) on THIS phone's JavaScript engine
+  // and compares the play hash with the fixture the server's own tests use - the
+  // proof that Hermes plays the rules byte for byte as Node and Chromium do.
+  const taps = useRef<number[]>([]);
+  const [diag, setDiag] = useState(false);
+  const [golden, setGolden] = useState<{ ok: boolean; text: string } | null>(null);
+  // A replay under way: its button stands dimmed, and another press starts nothing.
+  const [replaying, setReplaying] = useState(false);
+  const tapVersion = () => {
+    const now = Date.now();
+    // Six seconds for five taps: a harness's taps (Maestro) come slower than a thumb's.
+    taps.current = [...taps.current.filter((t) => now - t < 6000), now];
+    if (taps.current.length >= 5) setDiag(true);
+  };
+  const replayGolden = () => {
+    if (replaying) return;
+    setReplaying(true);
+    setGolden(null);
+    // The corpus holds the JavaScript thread for seconds on Hermes, and nothing
+    // set in this press could show before it let go: the dimmed button (and the
+    // last verdict gone) paint first, and the replay runs after.
+    setTimeout(() => {
+      const t0 = Date.now();
+      try {
+        const report = runGolden();
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- the fixture, as the tests read it
+        const expected = require('../../../../packages/engine/test/golden/expected.json') as { hash: string; playHash: string };
+        const ms = Date.now() - t0;
+        const same = report.playHash === expected.playHash && report.hash === expected.hash;
+        setGolden({ ok: same, text: same ? ui.diagOk(ms) : ui.diagDiff(report.playHash.slice(0, 8)) });
+      } catch (e) {
+        // A corpus that cannot even run on this engine is a difference too: say so, never crash the settings.
+        setGolden({ ok: false, text: ui.diagDiff(String((e as Error)?.message ?? e).slice(0, 40)) });
+      } finally {
+        setReplaying(false);
+      }
+    }, 50);
+  };
   // Back answers the question safely rather than leaving the settings under it.
   useBackCloses(asking, () => setAsking(false));
 
@@ -149,6 +192,7 @@ export function SettingsScreen({
           {PLAY_MODES.map((d) => (
             <PressScale
               key={d}
+              testID={`mode-${d}`}
               onPress={() => {
                 onSettingsChange({ ...settings, difficulty: d });
               }}
@@ -273,6 +317,26 @@ export function SettingsScreen({
         {toggleRow(ui.haptics, settings.haptics, (haptics) =>
           onSettingsChange({ ...settings, haptics }),
         )}
+        {/* How hard: meaningless while haptics are off, shown but asleep. */}
+        <Text style={[styles.rowLabel, !settings.haptics && styles.asleep]}>{ui.hapticStrengthLabel}</Text>
+        <View style={[styles.localeRow, !settings.haptics && styles.asleep]}>
+          {(
+            [
+              { id: 'soft', label: ui.hapticStrengthSoft },
+              { id: 'full', label: ui.hapticStrengthFull },
+            ] as const
+          ).map((o) => (
+            <PressScale
+              key={o.id}
+              disabled={!settings.haptics}
+              onPress={() => onSettingsChange({ ...settings, hapticStrength: o.id })}
+              accessibilityState={{ selected: settings.hapticStrength === o.id }}
+              style={[styles.localeChip, settings.hapticStrength === o.id && styles.localeChipOn]}
+            >
+              <Text style={[styles.localeText, settings.hapticStrength === o.id && styles.localeTextOn]}>{o.label}</Text>
+            </PressScale>
+          ))}
+        </View>
         {toggleRow(ui.voiceSetting, settings.voice, (voice) => onSettingsChange({ ...settings, voice }))}
         {/* How the mic works: meaningless while voice is off, shown but asleep. */}
         <Text style={[styles.rowLabel, !settings.voice && styles.asleep]}>{ui.voiceModeLabel}</Text>
@@ -323,6 +387,53 @@ export function SettingsScreen({
             </PressScale>
           ))}
         </View>
+        {/* The clips' own level, over the master: meaningless while voice is off. */}
+        <Text style={[styles.rowLabel, !settings.voice && styles.asleep]}>{ui.voiceVolumeLabel}</Text>
+        <View style={[styles.localeRow, !settings.voice && styles.asleep]}>
+          {(
+            [
+              { v: VOLUME_OPTIONS[0], label: ui.volumeQuiet },
+              { v: VOLUME_OPTIONS[1], label: ui.volumeMedium },
+              { v: VOLUME_OPTIONS[2], label: ui.volumeLoud },
+            ] as const
+          ).map((o) => (
+            <PressScale
+              key={o.v}
+              disabled={!settings.voice}
+              onPress={() => onSettingsChange({ ...settings, voiceVolume: o.v })}
+              accessibilityState={{ selected: settings.voiceVolume === o.v }}
+              style={[styles.localeChip, settings.voiceVolume === o.v && styles.localeChipOn]}
+            >
+              <Text style={[styles.localeText, settings.voiceVolume === o.v && styles.localeTextOn]}>
+                {o.label}
+              </Text>
+            </PressScale>
+          ))}
+        </View>
+      </Panel>
+
+      {section(ui.blockedPlayers)}
+      <Panel>
+        {blocked.length === 0 ? (
+          <Text style={styles.hint}>{ui.blockedNone}</Text>
+        ) : (
+          blocked.map((b) => (
+            <View key={b.id} style={styles.row}>
+              <Text style={styles.rowLabel} numberOfLines={1}>
+                {b.name || b.id.slice(0, 8)} · {b.at}
+              </Text>
+              <Button
+                label={ui.unblock}
+                tone="plain"
+                onPress={() => {
+                  const next = withoutBlock(blocked, b.id);
+                  saveBlocked(next);
+                  setBlocked(next);
+                }}
+              />
+            </View>
+          ))
+        )}
       </Panel>
 
       <Panel label={lang.s.deckStyleLabel}>
@@ -383,6 +494,28 @@ export function SettingsScreen({
             </PressScale>
           ))}
         </View>
+        {/* The director's pace: how long each beat of a deal takes. */}
+        <Text style={styles.rowLabel}>{ui.tempoLabel}</Text>
+        <View style={styles.localeRow}>
+          {(
+            [
+              { id: 'slow', label: ui.tempoSlow },
+              { id: 'normal', label: ui.tempoNormal },
+              { id: 'fast', label: ui.tempoFast },
+            ] as const
+          ).map((o) => (
+            <PressScale
+              key={o.id}
+              onPress={() => onSettingsChange({ ...settings, tempo: o.id })}
+              accessibilityState={{ selected: settings.tempo === o.id }}
+              style={[styles.localeChip, settings.tempo === o.id && styles.localeChipOn]}
+            >
+              <Text style={[styles.localeText, settings.tempo === o.id && styles.localeTextOn]}>{o.label}</Text>
+            </PressScale>
+          ))}
+        </View>
+        {toggleRow(ui.bigCards, settings.bigCards, (bigCards) => onSettingsChange({ ...settings, bigCards }))}
+        <Text style={styles.hint}>{ui.bigCardsHint}</Text>
       </Panel>
 
       {section(ui.setData)}
@@ -406,9 +539,20 @@ export function SettingsScreen({
         </PressScale>
       </Panel>
 
-      <Text style={styles.version}>
+      <Text style={styles.version} testID="version" onPress={tapVersion}>
         {ui.version} {APP_VERSION}
       </Text>
+      {diag && (
+        <Panel label={ui.diagTitle}>
+          <Button label={ui.diagGolden} tone="plain" testID="diag-golden" disabled={replaying} onPress={replayGolden} />
+          {/* One Text: a nested one is a span on Android and its testID reaches no harness. */}
+          {golden && (
+            <Text style={styles.hint} testID={golden.ok ? 'golden-ok' : 'golden-diff'}>
+              {golden.text}
+            </Text>
+          )}
+        </Panel>
+      )}
     </ScreenShell>
   );
 }
@@ -425,7 +569,7 @@ const styles = StyleSheet.create({
     ...type.body,
   },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  rowLabel: { color: theme.text, fontSize: 15 },
+  rowLabel: { color: theme.text, fontSize: 15, fontFamily: font.regular },
   asleep: { opacity: 0.4 },
 
   // The chips share the row equally, but never below the width their own
@@ -455,8 +599,8 @@ const styles = StyleSheet.create({
   },
   resetText: { color: theme.text, fontSize: 14, fontFamily: font.bold },
 
-  hint: { color: theme.textDim, fontSize: 12, lineHeight: 17, marginTop: 10 },
+  hint: { color: theme.textDim, fontSize: 12, lineHeight: 17, fontFamily: font.regular, marginTop: 10 },
   previewRow: { flexDirection: 'row', gap: 10, justifyContent: 'center', marginTop: 12 },
   link: { color: theme.accent, fontSize: 15, fontFamily: font.medium, textAlign: 'center' },
-  version: { color: theme.textDim, fontSize: 12, textAlign: 'center' },
+  version: { color: theme.textDim, fontSize: 12, fontFamily: font.regular, textAlign: 'center' },
 });

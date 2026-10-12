@@ -16,7 +16,7 @@ import { EmoteFace } from '../emoteArt';
 import { GiftArt } from '../giftArt';
 import { garb } from '../deck/palette';
 import { counters } from '../dev/counters';
-import { font, radius, signal, stroke, surface, theme } from '../theme';
+import { font, radius, signal, spring, stroke, surface, theme } from '../theme';
 import type { FxBus, FxWithId, XY } from './FxBus';
 import {
   BACK_SCALE,
@@ -198,6 +198,22 @@ function Flight({
   const w = fx.width;
   // From the fan's size to the slot's, when it set off from the fan.
   const startScale = fx.fromWidth ? fx.fromWidth / w : 0.92;
+  // Its tilt where it set off (the fan's, for my own card; a fixed lean for
+  // a card thrown from a seat), straightening as it flies.
+  const tilt = fx.tilt ?? -8;
+  // A shallow arc - 8% of the way, never more than 40 px - and a landing
+  // settle: the card grows to 1.04 over the flight and drops to 1 in the last
+  // 60 ms, the way a thrown card lands and stops.
+  const dist = Math.hypot(to.x - from.x, to.y - from.y);
+  const arc = Math.min(40, dist * 0.08);
+  const settleFrom = Math.max(0.5, 1 - 60 / Math.max(1, fx.duration));
+  // settleFrom is a fraction of the flight's time, but p (below) is eased
+  // progress, Easing.out(Easing.cubic): p = 1 - (1 - t)^3. So the settle
+  // starts where the easing has the card when the last 60 ms begin; set
+  // against p itself, the card peaked 55-100 ms in and spent two thirds of
+  // the flight settling. It must change if the easing does. The arc stays on
+  // p: x and y run on p too, so its top is the path's midpoint.
+  const settleP = 1 - Math.pow(1 - settleFrom, 3);
   const p = useSharedValue(0);
   useEffect(() => {
     p.value = withTiming(1, { duration: fx.duration, easing: Easing.out(Easing.cubic) });
@@ -213,9 +229,13 @@ function Flight({
       : {
           transform: [
             { translateX: from.x + (to.x - from.x) * p.value - w / 2 },
-            { translateY: from.y + (to.y - from.y) * p.value - (w * 1.45) / 2 },
-            { scale: startScale + (1 - startScale) * p.value },
-            { rotateZ: `${(1 - p.value) * -8}deg` },
+            { translateY: from.y + (to.y - from.y) * p.value - (w * 1.45) / 2 - Math.sin(p.value * Math.PI) * arc },
+            {
+              scale:
+                (startScale + (1 - startScale) * p.value) *
+                (1 + 0.04 * (p.value < settleP ? p.value / settleP : 1 - (p.value - settleP) / (1 - settleP))),
+            },
+            { rotateZ: `${(1 - p.value) * tilt}deg` },
             // An opponent's card turns over: edge-on at the flip, where the
             // back gives way to the face. Mine is face up from the tap.
             {
@@ -635,7 +655,7 @@ function Stamp({
   const p = useSharedValue(0);
   const drop = useSharedValue(fade ? 1 : 1.6);
   useEffect(() => {
-    if (!fade) drop.value = withSpring(1, { damping: 12, stiffness: 240, mass: 0.5 });
+    if (!fade) drop.value = withSpring(1, spring.lift);
     p.value = withTiming(1, {
       duration: (fade ? FADE_STAMP_MS : STAMP_MS) * speed,
       easing: fade ? Easing.linear : Easing.out(Easing.cubic),
@@ -981,7 +1001,7 @@ const styles = StyleSheet.create({
     borderColor: stroke.edge,
   },
   stampWide: { width: STAMP_WIDE },
-  stampTextWide: { fontSize: 30, letterSpacing: 1 },
+  stampTextWide: { fontSize: 30, letterSpacing: 1, fontFamily: font.bold },
   stampRingOk: { borderColor: theme.okInk },
   badgePoints: {
     width: 34,
@@ -989,7 +1009,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.accent,
     borderColor: garb.goldDark,
   },
-  badgePointsText: { fontSize: 12 },
+  badgePointsText: { fontSize: 12, fontFamily: font.bold },
 
   stampRing: {
     width: STAMP_SIZE,
@@ -1001,7 +1021,7 @@ const styles = StyleSheet.create({
   stampRingDanger: { borderColor: theme.dangerInk },
   bubbleText: { color: garb.ink, fontSize: 14, fontFamily: font.bold, textAlign: 'center' },
   bubbleTextGold: { color: garb.ink },
-  bubbleTextBig: { fontSize: 28, lineHeight: 34 },
+  bubbleTextBig: { fontSize: 28, lineHeight: 34, fontFamily: font.bold },
   bubbleTail: {
     width: 0,
     height: 0,

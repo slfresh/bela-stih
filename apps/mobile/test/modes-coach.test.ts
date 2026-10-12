@@ -499,9 +499,9 @@ describe("the coach's place on the table", () => {
     expect(t).toMatch(/const coach = coaches\(playMode\);/);
     expect(t).toMatch(/\(\) => \(coach && myTurn && !settled \? coachTip\(view, mySeat, options\) : null\)/);
     expect(t).toMatch(/const coachPlaying = coach && !settled && view\.phase === 'PLAY';/);
-    // One height whatever it says: two lines, always.
+    // Reserve two normal lines, allowing enlarged text to grow without truncation.
     expect(t).toMatch(/coachRow: \{ minHeight: 2 \* 16 \+ 2 \* 8 \+ 2 \+ 2,/);
-    expect(t).toMatch(/<Text style=\{\[promptHint, styles\.coachText\]\} numberOfLines=\{2\}>/);
+    expect(t).toMatch(/<Text style=\{\[promptHint, styles\.coachText\]\} maxFontSizeMultiplier=\{0\}>/);
     expect(t).toMatch(/coachText: \{ lineHeight: 16 \}/);
   });
 

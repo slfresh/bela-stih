@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Seat } from '@belot/engine';
 import type { Lang } from '@belot/i18n';
 import { GIFTS, giftBlock, giftCost, type GiftId, type PlayerProfile } from '@belot/progression';
 import { GiftArt } from '../giftArt';
-import { font, ink, num, radius, stroke, surface, theme, type } from '../theme';
+import { depth, font, ink, num, radius, stroke, surface, theme, type } from '../theme';
 import { Button } from '../ui/Button';
 import { Close, Coin, Flag, Lock } from '../ui/icons';
 import { REPORT_EMAIL } from '../report';
 import { PressScale } from '../ui/PressScale';
-import { GIFT_PICKER, giftPickerLayout } from './metrics';
+import { GIFT_PICKER, giftPickerLayout, playerViewMax } from './metrics';
 
 /**
  * The gift picker: opened from a puck, it offers the whole catalogue with
@@ -19,7 +20,8 @@ import { GIFT_PICKER, giftPickerLayout } from './metrics';
  * (pick, then "Pošalji · N"), because every gift is coins spent.
  *
  * An overlay over the table, like the leave question: no row of the table
- * moves when it opens. Drawn to the box by `giftPickerLayout`.
+ * moves when it opens. Drawn to the box by `giftPickerLayout`, and the
+ * player view by `playerViewMax`.
  */
 export function GiftPicker({
   lang,
@@ -55,7 +57,7 @@ export function GiftPicker({
   onSend: (id: GiftId, to: Seat | 'table') => void;
   onClose: () => void;
   /** Online, another player's puck: hide them on this device, or report them. */
-  moderate?: { hidden: boolean; onHide: () => void; onReport: () => void; muted?: boolean; onMute?: () => void };
+  moderate?: { hidden: boolean; onHide: () => void; onReport: () => void; muted?: boolean; onMute?: () => void; onBlock?: () => void };
   /**
    * Showing the player view (hide / report) rather than the gifts. The table
    * owns this, not the picker: it opens straight into the player view when no
@@ -70,6 +72,10 @@ export function GiftPicker({
   const ui = lang.s.ui;
   const { width, height } = useWindowDimensions();
   const L = giftPickerLayout(width, height, land, GIFTS.length);
+  // The player view gets what the safe box leaves under the header, and
+  // scrolls beyond it: sideways its four actions are taller than a phone.
+  const insets = useSafeAreaInsets();
+  const playerMax = playerViewMax(height - insets.top - insets.bottom);
   const [everyone, setEveryone] = useState(target === 'table');
   const [chosen, setChosen] = useState<GiftId | null>(null);
   const to: Seat | 'table' = everyone || target === 'table' ? 'table' : target;
@@ -229,9 +235,16 @@ export function GiftPicker({
           </PressScale>
         </View>
         {moderating && moderate ? (
-          <View style={styles.player}>
+          <ScrollView style={[styles.playerScroll, { maxHeight: playerMax }]} contentContainerStyle={styles.player} persistentScrollbar>
             <Button label={moderate.hidden ? ui.showPlayer : ui.hidePlayer} tone="strong" onPress={moderate.onHide} style={styles.send} />
             <Text style={styles.note}>{ui.hidePlayerNote}</Text>
+            {/* For good, and everywhere: quick play keeps them away, nothing of theirs arrives. */}
+            {moderate.onBlock && (
+              <>
+                <Button label={ui.blockPlayer} tone="plain" onPress={moderate.onBlock} style={styles.send} />
+                <Text style={styles.note}>{ui.blockPlayerNote}</Text>
+              </>
+            )}
             {/* A player fine to see but not to hear; hiding already silences. */}
             {moderate.onMute && !moderate.hidden && (
               <>
@@ -244,7 +257,7 @@ export function GiftPicker({
             <Text style={styles.note} selectable>
               {ui.reportFallback(REPORT_EMAIL)}
             </Text>
-          </View>
+          </ScrollView>
         ) : (
           <>
             {!land && chips}
@@ -291,6 +304,7 @@ const styles = StyleSheet.create({
     padding: P.PAD,
     gap: P.GAP,
     alignItems: 'center',
+    boxShadow: depth.sheet,
   },
   header: { alignSelf: 'stretch', height: P.HEADER, flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flexShrink: 1, color: ink.hi, ...type.h3 },
@@ -319,6 +333,7 @@ const styles = StyleSheet.create({
   },
   chipName: { flexShrink: 1, minWidth: 0 },
   reportPill: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  playerScroll: { alignSelf: 'stretch' },
   player: { alignSelf: 'stretch', gap: P.GAP },
   chipOn: { borderColor: theme.accent },
   chipText: { color: ink.mid, ...type.sub },

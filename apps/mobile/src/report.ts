@@ -20,6 +20,8 @@ export interface ReportFacts {
   code: string;
   at: string;
   version: string;
+  /** The digest the table shows for the reported seat (identity.ts), when its app gave an ID: the handle a ban can use. */
+  id?: string;
 }
 
 export function reportMailto(

@@ -6,7 +6,7 @@ import type { Action, DealScoreResult, PublicView, Seat, TeamId } from '@belot/e
 import { teamOf } from '@belot/engine';
 import type { TableEvent } from '@belot/table';
 import { Lang } from '@belot/i18n';
-import { canAffordGift, spendOnGift, type Award, type GiftId, type PlayerProfile } from '@belot/progression';
+import { canAffordGift, isoDay, spendOnGift, type Award, type GiftId, type PlayerProfile } from '@belot/progression';
 import { AnchorMap } from '../anim/AnchorRegistry';
 import { Director, timingsFor, type MotionPolicy } from '../anim/director';
 import { botThinkMs } from '../anim/think';
@@ -14,7 +14,7 @@ import { EMPTY_LOG, logEvent } from '../matchLog';
 import { troubleOf, type Trouble } from './trouble';
 import { isPlayMode, modeFromLegacy, type PlayMode } from '../playMode';
 import { isBotLevel, type BotLevel } from '@belot/bots';
-import { sniffMime, type VoiceMime, type VoiceEcho } from '../voice/voice';
+import { loudnessOf, sniffMime, type VoiceMime, type VoiceEcho } from '../voice/voice';
 import type { Take } from '../voice/useVoiceRecorder';
 import { FxBus } from '../anim/FxBus';
 import { makeFxSpawner, spawnEmote } from '../table/fx';
@@ -23,13 +23,14 @@ import { pattern } from '../haptics';
 import { cueFor, type TableCue } from '../table/cues';
 import { playSfx } from '../audio';
 import { emptyTally, landingSound, mergeAward, processEvents } from '../feedback';
-import { loadProfile, saveProfile, type Settings } from '../storage';
+import { installId as myInstallId, loadBlocked, loadProfile, saveBlocked, saveProfile, type Settings } from '../storage';
+import { blockedIds, withBlock } from '../identity';
 import { applyGiftEcho, GIFT_COOLDOWN_MS, GIFT_ECHO_WAIT_MS, isGiftMessage, reachOf, recipientsOf } from '../gifts';
 import { useGifts } from '../table/useGifts';
 import { notePeople, standInsOf } from './standIns';
 import { localHold, type TableHold, type WireHold } from './hold';
 import { normalizeCode } from './code';
-import { PROTO } from './proto';
+import { BLOCKED_CODE, PROTO } from './proto';
 import { APP_VERSION } from '../screens/common';
 
 /**
@@ -128,6 +129,8 @@ export type NetStatus =
   | 'error';
 
 export interface SeatInfo {
+  /** A one-way digest of the install ID this seat's app gave at its join (1.6.0, the server's publishedId): what a block or a report names. Absent for bots and older apps. */
+  installId?: string;
   seat: Seat;
   name: string;
   avatar: string;
@@ -148,6 +151,8 @@ export interface VoiceIn {
   ms: number;
   mime: VoiceMime;
   data: Uint8Array;
+  /** The sender's loudness header, dBFS, when their app sent one (1.6.0). */
+  loudness?: number;
 }
 
 interface RoomMessage {
@@ -175,6 +180,8 @@ interface RoomMessage {
   doubleWin?: true;
   /** How well the bots that fill a seat play (absent from an older server: medium). */
   botLevel?: unknown;
+  /** A public table with voice on: strangers' clips reach only the seats that said `voiceIn` (1.6.0). */
+  voiceOptIn?: true;
   /** Present while a private table stands still. */
   hold?: WireHold;
   /** At DEAL_OVER: time until the next deal starts by itself. */
@@ -229,11 +236,23 @@ export function useNetGame(settings: Settings) {
   const [muted, setMuted] = useState<readonly Seat[]>([]);
   const mutedRef = useRef<readonly Seat[]>([]);
   const [voiceOn, setVoiceOn] = useState(false);
+  // A public table asks its player before strangers are heard; the answer holds for this table.
+  const [voiceOptIn, setVoiceOptIn] = useState(false);
+  const [optedIn, setOptedIn] = useState(false);
+  // The same answer for attach(), which says it again on a reconnect.
+  const optedInRef = useRef(false);
+  // This installation, and whom it keeps away (identity.ts): read once, sent at every join.
+  const installIdRef = useRef<string>(myInstallId());
+  const blockedRef = useRef<string[]>(blockedIds(loadBlocked()));
   // Where clips go: the table's playback (OnlineGame) and my own echo's rings.
   const voiceInRef = useRef<((clip: VoiceIn) => void) | null>(null);
   const voiceEchoRef = useRef<((echo: VoiceEcho) => void) | null>(null);
   const voiceHeardRef = useRef<((id: number, by: Seat) => void) | null>(null);
   const [mode, setMode] = useState<PlayMode>('easy');
+  const modeRef = useRef<PlayMode>('easy');
+  const tempoRef = useRef(settings.tempo);
+  tempoRef.current = settings.tempo;
+  modeRef.current = mode;
   const [hostSeat, setHostSeat] = useState<Seat | null>(null);
   const [series, setSeries] = useState<[number, number]>([0, 0]);
   const [matchNumber, setMatchNumber] = useState(0);
@@ -261,6 +280,8 @@ export function useNetGame(settings: Settings) {
   const [nextVotes, setNextVotes] = useState<Seat[]>([]);
   const [turnSeconds, setTurnSeconds] = useState(30);
   const [target, setTarget] = useState(1001);
+  const targetRef = useRef(1001);
+  targetRef.current = target;
   const [isPrivate, setIsPrivate] = useState(false);
   /** The double-win rule is on at this table. */
   const [doubleWin, setDoubleWin] = useState(false);
@@ -286,6 +307,8 @@ export function useNetGame(settings: Settings) {
         mySeat: () => mySeatRef.current,
         view: () => directorRef.current?.getView() ?? null,
         reduced: () => motionRef.current === 'reduced',
+        // Settings' tempo stretches the director's beats, so the sprites must keep step.
+        tempo: () => tempoRef.current,
       }),
     [anchors, fxBus, lang],
   );
@@ -298,8 +321,8 @@ export function useNetGame(settings: Settings) {
   const motion = useMotionPolicy(settings.motion);
   motionRef.current = motion;
   useEffect(() => {
-    directorRef.current?.setTimings(timingsFor(motion));
-  }, [motion]);
+    directorRef.current?.setTimings(timingsFor(motion, settings.tempo));
+  }, [motion, settings.tempo]);
 
   // The table's gifts. The socket handlers are registered once, in attach(),
   // so they reach the hook through a ref, as they reach the spawner.
@@ -351,6 +374,9 @@ export function useNetGame(settings: Settings) {
         mySeat: mine,
         silent: flushed,
         reduced: motionRef.current === 'reduced',
+        autoZvanja: modeRef.current === 'learn',
+        target: targetRef.current,
+        today: isoDay(new Date()),
       });
       if (r.profile !== profileRef.current) {
         profileRef.current = r.profile;
@@ -494,8 +520,16 @@ export function useNetGame(settings: Settings) {
       hiddenRoomRef.current = room.roomId;
       hiddenRef.current = [];
       setHidden([]);
+      optedInRef.current = false;
+      setOptedIn(false);
       mutedRef.current = [];
       setMuted([]);
+    } else if (optedInRef.current) {
+      // An opt-in said while the line was down (or sent into a dying socket)
+      // never reached the room, and the room keeps the seat's old answer
+      // across a reconnect: say it again. Twice is harmless, the room ignores
+      // an answer it already has.
+      room.send('voiceIn', { on: true });
     }
 
     room.onMessage('view', (msg: { seat: Seat; view: PublicView }) => {
@@ -538,7 +572,7 @@ export function useNetGame(settings: Settings) {
                 : 0,
             onThink: (e) => setSpotlight('seat' in e ? e.seat : null),
           },
-          timingsFor(motionRef.current),
+          timingsFor(motionRef.current, tempoRef.current),
         );
         setView(msg.view);
       }
@@ -583,6 +617,7 @@ export function useNetGame(settings: Settings) {
       setVoiceOn(msg.voice === true);
       setDoubleWin(msg.doubleWin === true);
       setBotLevel(isBotLevel(msg.botLevel) ? msg.botLevel : 'medium');
+      setVoiceOptIn(msg.voiceOptIn === true);
       // A stale-tap refusal is stale itself the moment the game moves on.
       if (msg.events.length > 0) setError(null);
       if (msg.turnTotalMs) setTurnTotalMs(msg.turnTotalMs);
@@ -661,7 +696,7 @@ export function useNetGame(settings: Settings) {
     // now - my puck rings for as long, and the mic says whom it went to.
     room.onMessage(
       'voice',
-      (msg: { from?: unknown; id?: unknown; ms?: unknown; data?: unknown; to?: unknown; noReceipt?: unknown } | null) => {
+      (msg: { from?: unknown; id?: unknown; ms?: unknown; data?: unknown; to?: unknown; noReceipt?: unknown; loudness?: unknown } | null) => {
       const from = msg?.from;
       const ms = msg?.ms;
       if (typeof from !== 'number' || from < 0 || from > 3 || typeof ms !== 'number') return;
@@ -685,7 +720,7 @@ export function useNetGame(settings: Settings) {
       const data = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw) : null;
       const mime = data ? sniffMime(data) : null;
       if (!data || !mime) return;
-      voiceInRef.current?.({ from: seat, id: typeof msg!.id === 'number' ? msg!.id : 0, ms, mime, data });
+      voiceInRef.current?.({ from: seat, id: typeof msg!.id === 'number' ? msg!.id : 0, ms, mime, data, loudness: loudnessOf(msg!.loudness) });
       },
     );
     // Somebody's app has started playing my clip.
@@ -826,22 +861,28 @@ export function useNetGame(settings: Settings) {
   const voiceRef = useRef(settings.voice);
   voiceRef.current = settings.voice;
 
+  /** What every join says about this installation (identity.ts): its ID and its block list. */
+  const identity = useCallback(() => ({ installId: installIdRef.current, blocked: blockedRef.current }), []);
+
   const quickPlay = useCallback(
     () =>
       connect(async (c) => {
         try {
-          return await eitherRoom((room) => c.joinOrCreate(room, { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION }));
+          return await eitherRoom((room) => c.joinOrCreate(room, { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, ...identity() }));
         } catch (err) {
           // The open table already has somebody playing from this connection.
           // With no accounts the server cannot tell a second player here from
           // a second tab, and three tabs at one table can read the fourth
           // player's hand by elimination — so it seats us apart rather than
           // turning us away. A fresh public table, and strangers join us there.
-          if ((err as { code?: number } | null)?.code !== SAME_ORIGIN_CODE) throw err;
-          return await eitherRoom((room) => c.create(room, { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION }));
+          // Likewise a table where somebody has blocked us, or we them (4302):
+          // the matchmaker would offer the same table again, so a fresh one.
+          const code = (err as { code?: number } | null)?.code;
+          if (code !== SAME_ORIGIN_CODE && code !== BLOCKED_CODE) throw err;
+          return await eitherRoom((room) => c.create(room, { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, ...identity() }));
         }
       }),
-    [connect, name, avatar],
+    [connect, name, avatar, identity],
   );
   const createPrivate = useCallback(
     () =>
@@ -857,6 +898,7 @@ export function useNetGame(settings: Settings) {
           receipts: true,
           proto: PROTO,
           appVersion: APP_VERSION,
+          ...identity(),
           private: true,
           mode: settings.difficulty,
           hard: settings.difficulty === 'hard',
@@ -867,11 +909,11 @@ export function useNetGame(settings: Settings) {
           }),
         ),
       ),
-    [connect, name, avatar, settings.difficulty, settings.doubleWin, settings.botLevel],
+    [connect, name, avatar, settings.difficulty, settings.doubleWin, settings.botLevel, identity],
   );
   const joinById = useCallback(
-    (id: string) => connect((c) => c.joinById(normalizeCode(id), { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION })),
-    [connect, name, avatar],
+    (id: string) => connect((c) => c.joinById(normalizeCode(id), { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, ...identity() })),
+    [connect, name, avatar, identity],
   );
 
   const submit = useCallback((a: Action) => {
@@ -919,7 +961,7 @@ export function useNetGame(settings: Settings) {
 
   /** A take, sent whole; the room relays it to the others and echoes it without the audio. */
   const sendVoice = useCallback((take: Take) => {
-    roomRef.current?.send('voice', { mime: take.mime, ms: take.ms, data: take.data });
+    roomRef.current?.send('voice', { mime: take.mime, ms: take.ms, data: take.data, loudness: take.loudness });
   }, []);
   /** A clip from the table has started playing here: its speaker is told. */
   const confirmHeard = useCallback((id: number) => {
@@ -987,6 +1029,35 @@ export function useNetGame(settings: Settings) {
     setHidden(next);
     giftsRef.current.mute(s, on);
   }, []);
+  /** At a public table: hear strangers' clips here (or stop). The server relays nothing to a seat that did not ask. */
+  const voiceIn = useCallback((on: boolean) => {
+    optedInRef.current = on;
+    roomRef.current?.send('voiceIn', { on });
+    setOptedIn(on);
+  }, []);
+  /**
+   * Block a player for good, on this device (identity.ts): quick play never
+   * seats us together again, and nothing of theirs reaches us at any table.
+   * Hides them for this table too. An older app's seat has no ID to block, so
+   * it is only hidden; the answer says which. (The table offers Block only on
+   * a seat with an ID - SeatMeta.blockable - so the button's "for good" holds.)
+   */
+  const block = useCallback(
+    (s: Seat): boolean => {
+      const info = seatsRef.current.find((x) => x.seat === s);
+      const id = info?.installId;
+      if (id) {
+        const list = withBlock(loadBlocked(), id, info?.name ?? '', isoDay(new Date()));
+        saveBlocked(list);
+        blockedRef.current = blockedIds(list);
+      }
+      hide(s, true);
+      return !!id;
+    },
+    [hide],
+  );
+  /** The install ID behind a seat, for a report to name; undefined for a bot or an older app. */
+  const installIdOf = useCallback((s: Seat) => seatsRef.current.find((x) => x.seat === s)?.installId, []);
   /** A player's name as the room has it: a report names the real nickname. */
   const realName = useCallback((s: Seat) => seatsRef.current.find((x) => x.seat === s)?.name ?? '', []);
 
@@ -1086,6 +1157,11 @@ export function useNetGame(settings: Settings) {
     confirmHeard,
     muted,
     mute,
+    voiceOptIn,
+    optedIn,
+    voiceIn,
+    block,
+    installIdOf,
     // The seats a bot stands in for: a person's once, never a bot's from the start.
     standIns: standInsOf(shownSeats, hadPersonRef.current, seat),
     hidden,

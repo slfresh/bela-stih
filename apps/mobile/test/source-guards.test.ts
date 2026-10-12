@@ -67,8 +67,8 @@ describe('anchors measure on demand', () => {
   it('the motion policy has one source: the table reads a prop, the games read the hook', () => {
     expect(src('TableScreen.tsx')).not.toMatch(/useReduceMotion/);
     expect(src('anim/useMotionPolicy.ts')).toMatch(/useReduceMotion\(\)/);
-    expect(src('useGame.ts')).toMatch(/timingsFor\(motion\)/);
-    expect(src('net/useNetGame.ts')).toMatch(/timingsFor\(motionRef\.current\)/);
+    expect(src('useGame.ts')).toMatch(/timingsFor\(motion, settings\.tempo\)/);
+    expect(src('net/useNetGame.ts')).toMatch(/timingsFor\(motionRef\.current, tempoRef\.current\)/);
   });
 
   it('every button and chip presses through PressScale, which clicks for it', () => {
@@ -411,7 +411,7 @@ describe('the first frame and the last resort', () => {
     const home = src('HomeScreen.tsx');
     const tile = home.slice(home.indexOf('function ModeTile'), home.indexOf('const styles'));
     expect(tile).not.toMatch(/numberOfLines=\{1\}/);
-    expect((tile.match(/numberOfLines=\{2\}/g) ?? []).length).toBe(2);
+    expect((tile.match(/numberOfLines=\{stacked \? undefined : 2\}/g) ?? []).length).toBe(2);
   });
 
   it('a packaged build can reach the real server without an env var', () => {
@@ -447,12 +447,12 @@ describe('the first frame and the last resort', () => {
     // with the private table's Pauza square right before it in both: the two
     // corner controls, and neither where a thumb reaches mid-deal.
     expect(portrait.slice(0, portrait.indexOf('<TableHeader'))).toMatch(/\{pauseButton\}\s*\{leaveButton\}/);
-    expect(t).toMatch(/<View style=\{\[styles\.rail, styles\.railRight, \{ width: m\.railW \}\]\}>\s*\{pauseButton\}\s*\{leaveButton\}/);
+    expect(t).toMatch(/contentContainerStyle=\{\[styles\.rail, styles\.railRight\]\}[\s\S]*?>\s*\{pauseButton\}\s*\{leaveButton\}/);
     // …and nowhere in the actions row a thumb reaches for mid-deal.
-    const rowAt = portrait.indexOf('<View style={styles.actionsRow}>');
+    const rowAt = portrait.indexOf('testID="table-actions"');
     expect(rowAt).toBeGreaterThan(-1);
     const row = portrait.slice(rowAt);
-    const rowEnd = row.indexOf('</View>');
+    const rowEnd = row.indexOf('</ScrollView>');
     expect(rowEnd).toBeGreaterThan(0);
     expect(row.slice(0, rowEnd)).toMatch(/emoteToggle/); // the slice is really the row
     expect(row.slice(0, rowEnd)).not.toMatch(/finishLabel|onFinish/);
@@ -471,7 +471,7 @@ describe('the first frame and the last resort', () => {
     expect(t).toMatch(/\{leaving && !matchOver && \(/);
     expect(t).toMatch(/if \(!matchOverRef\.current\) onFinish\(\);/);
     // The constants the budget uses are the ones the styles use.
-    expect(t).toMatch(/rootLand: \{[^}]*gap: LAND_GAP/);
+    expect(t).toMatch(/layerLand: \{[^}]*gap: LAND_GAP/);
     expect(src('table/SeatPuck.tsx')).toMatch(/const width = size \+ PUCK_NAME_ROOM;/);
     expect(portrait).toMatch(/\{!shed && emotes\}/);
     expect(portrait).toMatch(/\{status && !shed \?/);
@@ -552,7 +552,8 @@ describe('the first frame and the last resort', () => {
     const t = src('TableScreen.tsx');
     expect(src('table/metrics.ts')).toMatch(/export const SHORT_CHROME = 8 \+ 30 \+ 32 \+ 24 \+ 46 \+ 34 \+ 42 \+ 8 \* 4;/);
     // Each number the sum uses, in the style that draws it.
-    expect(t).toMatch(/rootShort: \{ paddingVertical: 4, gap: 4 \}/);
+    expect(t).toMatch(/rootShort: \{ paddingVertical: 4 \}/);
+    expect(t).toMatch(/layerShort: \{ gap: 4 \}/);
     expect(t).toMatch(/profileBarSlim: \{ paddingVertical: 2 \}/);
     expect(t).toMatch(/leaveSlim: \{ paddingVertical: 4 \}/);
     expect(t).toMatch(/teamPillSlim: \{ paddingVertical: 1 \}/);
@@ -563,10 +564,10 @@ describe('the first frame and the last resort', () => {
     expect(t).toMatch(/promptRowShort: \{ paddingVertical: 4, paddingHorizontal: 10, gap: 0 \}/);
     expect(t).toMatch(/promptLineShort: \{ lineHeight: 16 \}/);
     expect(t).toMatch(/handNestle: \{ marginBottom: -SELF_NESTLE \}/);
-    expect(t).toMatch(/arrangeSlot: \{ height: 34,/);
+    expect(t).toMatch(/arrangeSlot: \{ minHeight: 34,/);
     // The call is never cut: only the caller's name may ellipsize.
-    expect(t).toMatch(/<Text style=\{styles\.callChipName\} numberOfLines=\{1\}>/);
-    expect(t).toMatch(/<Text style=\{styles\.callChipCall\}>\{call\}<\/Text>/);
+    expect(t).toMatch(/<Text style=\{styles\.callChipName\} numberOfLines=\{1\} maxFontSizeMultiplier=\{0\}>/);
+    expect(t).toMatch(/<Text style=\{styles\.callChipCall\} maxFontSizeMultiplier=\{0\}>\{call\}<\/Text>/);
     // One question at a time.
     expect(t).toMatch(/const promptRows = <>\{short \? promptList\.slice\(0, 1\) : promptList\}<\/>;/);
     // The arrange hint takes the faces' own slot, right after them.
@@ -586,7 +587,7 @@ describe('the first frame and the last resort', () => {
     expect(t).toMatch(/const belaOffered = !settled && view\.canAnnounceBela;/);
     expect(t).toMatch(/shed \? 1 : 0,\s*\]\.join\('\|'\);/);
     // Every short style hangs on the short column, on the line that uses it.
-    for (const name of ['rootShort', 'profileBarSlim', 'leaveSlim', 'teamPillSlim', 'pillValueSlim', 'liveSlim', 'feltFlush',
+    for (const name of ['rootShort', 'layerShort', 'profileBarSlim', 'leaveSlim', 'teamPillSlim', 'pillValueSlim', 'liveSlim', 'feltFlush',
       'callsRowShort', 'callChipShort', 'promptRowShort', 'promptLineShort', 'handNestle', 'bidShort',
       'promptInline', 'promptInlineText']) {
       const uses = [...t.matchAll(new RegExp(`styles\\.${name}\\b`, 'g'))];
@@ -651,7 +652,7 @@ describe('the first frame and the last resort', () => {
 
   it('metrics stay a pure function of the box, so the landscape invariant is testable', () => {
     expect(src('table/metrics.ts')).not.toMatch(/from 'react-native/);
-    expect(src('table/useTableMetrics.ts')).toMatch(/computeTableMetrics\(usableW, usableH\)/);
+    expect(src('table/useTableMetrics.ts')).toMatch(/computeTableMetrics\(usableW, usableH, \{ fontScale \}\)/);
   });
 });
 
@@ -726,9 +727,10 @@ describe('table gifts', () => {
       statBela: /^String\(profile\.belaCalled\)$/,
       statValat: /^String\(profile\.valats\)$/,
       statBestDeal: /^String\(profile\.bestDealScore\)$/,
+      statGifts: /^String\(profile\.giftsSent\)$/,
     };
     const rows = [...p.matchAll(/\[ui\.(stat\w+), ([^\]]+)\],/g)].map((m) => [m[1]!, m[2]!] as const);
-    expect(rows.length).toBe(7);
+    expect(rows.length).toBe(Object.keys(FIELD).length);
     for (const [k, v] of rows) {
       expect(FIELD[k], k).toBeDefined();
       expect(v, k).toMatch(FIELD[k]!);
@@ -778,7 +780,7 @@ describe('table gifts', () => {
     const t = src('TableScreen.tsx');
     // Both lines say it, and say it OUT LOUD: role="alert" is a live region on
     // the web only, so Android needs its own word for the same thing.
-    const said = /<Text style=\{\[styles\.status, statusIsError && styles\.statusError\]\} role=\{statusIsError \? 'alert' : undefined\} accessibilityLiveRegion=\{statusIsError \? 'assertive' : 'none'\}>/g;
+    const said = /<Text style=\{\[styles\.status, statusIsError && styles\.statusError\]\} role=\{statusIsError \? 'alert' : undefined\} accessibilityLiveRegion=\{statusIsError \? 'assertive' : 'none'\} maxFontSizeMultiplier=\{0\}>/g;
     expect((t.match(said) ?? []).length).toBe(2);
     expect(t).toMatch(/statusError: \{ color: theme\.dangerInk \}/);
   });
@@ -846,7 +848,19 @@ describe('table gifts', () => {
     const foot = t.slice(at, t.indexOf('<Button label={lang.s.nextDeal}', at));
     expect(foot).toMatch(/<Button label=\{rematchLabel \?\? lang\.s\.ui\.playAgain\} tone="strong" onPress=\{onRematch\} \/>/);
     // The way out sits outside the rematch block: never gated on onRematch.
-    expect(foot).toMatch(/<\/>\s*\)\}\s*<Button label=\{finishLabel\} tone="plain" onPress=\{onFinish\} \/>\s*<\/View>/);
+    // ("Pregled ruke" may sit between, since 1.6.0; it is not gated on onRematch either.)
+    expect(foot).toMatch(/<\/>\s*\)\}\s*(?:\{onReview && <Button[^>]*\/>\}\s*)?<Button label=\{finishLabel\} tone="plain" onPress=\{onFinish\} \/>\s*<\/View>/);
+  });
+
+  it("a deal's answers wrap on a narrow sheet rather than run off both edges", () => {
+    const t = src('TableScreen.tsx');
+    const style = (name: string) => new RegExp(`\\n  ${name}: \\{([^}]*)\\}`).exec(t)?.[1] ?? '';
+    // Next with its countdown, "Pregled ruke" and leave need 424 dp in Croatian; a 360 dp sheet has 326.
+    expect(style('resultButtons')).toMatch(/flexDirection: 'row', flexWrap: 'wrap'/);
+    // The waiting line that replaces next keeps its own width: a zero basis (flex: 1)
+    // left it only what the other two buttons did not take.
+    expect(style('nextReady')).toMatch(/flexGrow: 1/);
+    expect(style('nextReady')).not.toMatch(/\bflex(?:Basis)?: /);
   });
 
   it('the table passes each seat its gift, and draws the picker over the sprites', () => {
@@ -870,7 +884,8 @@ describe('table gifts', () => {
     expect(t).toMatch(/if \(myTurn && !myTurnWas\.current && !moderatingRef\.current\) shutGifts\(\);/);
     expect(t).toMatch(/setModerating\(!giftable && target !== 'table'\);/);
     expect(t).toMatch(/moderating=\{moderating\}\s*onModerate=\{\(\) => setModerating\(true\)\}/);
-    expect(t).toMatch(/if \(giftable\) onGift\(id, to\);/);
+    // (onGift is optional there: without gifts the panel is only the player view.)
+    expect(t).toMatch(/if \(giftable\) onGift\?\.\(id, to\);/);
     const picker = src('table/GiftPicker.tsx');
     // The picker keeps no mode of its own: a prop it cannot fall out of step with.
     expect(picker).not.toMatch(/useState\(giftsOff/);
@@ -888,7 +903,7 @@ describe('table gifts', () => {
     // only shutGifts itself and Android back set the target directly.
     expect((t.match(/setGiftTarget\(null\)/g) ?? []).length).toBe(2);
     expect(t).toMatch(/onClose=\{shutGifts\}/);
-    expect(t).toMatch(/onSend=\{\(id, to\) => \{\s*shutGifts\(\);[\s\S]{0,240}if \(giftable\) onGift\(id, to\);/);
+    expect(t).toMatch(/onSend=\{\(id, to\) => \{\s*shutGifts\(\);[\s\S]{0,240}if \(giftable\) onGift\?\.\(id, to\);/);
     // Back closes the picker before it asks about leaving.
     const guard = t.slice(t.indexOf('setBackGuard(() => {'));
     expect(guard.indexOf('giftTargetRef.current !== null')).toBeLessThan(guard.indexOf('leavingRef.current'));
@@ -908,9 +923,10 @@ describe('table gifts', () => {
       .slice(1)
       .map((l) => l.trim())
       .find((l) => l !== '' && !l.startsWith('//'));
-    expect(firstStatement).toBe('if (!this.started) return;');
+    // ...and the kill switch (config.ts) in the same breath.
+    expect(firstStatement).toBe('if (!this.started || !config().gifts) return;');
     expect(branch).toMatch(/< GIFT_GAP_MS\) return;/);
-    expect(branch.slice(0, branch.indexOf('this.broadcast(MSG.gift'))).not.toMatch(/this\.publish\(\)/);
+    expect(branch.slice(0, branch.indexOf('other.send(MSG.gift'))).not.toMatch(/this\.publish\(\)/);
   });
 
   it('online, the sender pays on the echo — or on leaving before it — and nowhere else', () => {
@@ -1055,9 +1071,10 @@ describe('a screen reader can name every control', () => {
     expect(settings).toMatch(/<Switch\s+accessibilityLabel=\{label\}/);
     // Every chip says whether it is the chosen one, by the same test that lights it.
     const chips = [...settings.matchAll(/accessibilityState=\{\{ selected: ([^}]+) \}\}\s+style=\{\[styles\.localeChip, ([^\]]+?) && styles\.localeChipOn\]\}/g)];
-    expect(chips.length).toBe(10);
+    // Preserve all 1.6.0 chip groups plus bot strength and double win.
+    expect(chips.length).toBe(13);
     for (const m of chips) expect(m[1]!.trim()).toBe(m[2]!.trim());
-    expect((settings.match(/styles\.localeChip, /g) ?? []).length).toBe(10);
+    expect((settings.match(/styles\.localeChip, /g) ?? []).length).toBe(13);
     expect(settings).toMatch(/accessibilityRole="link"\s+accessibilityLabel=\{ui\.privacyPolicy\}/);
   });
 });
@@ -1104,6 +1121,14 @@ describe('offline timers die with the match', () => {
     expect(g).toMatch(/live\.forEach\(clearTimeout\);\s*live\.clear\(\);/);
     expect(g).toMatch(/later\(800, \(\) => \{\s*spawnEmote/);
     expect(g).toMatch(/later\(350, \(\) => enqueue\(/);
+  });
+});
+
+describe('the online table leaves nothing behind', () => {
+  it('lets the game sounds back up when it closes mid-take', () => {
+    // audio.ts's mic duck is module state: leaving (or back) while recording
+    // unmounted the screen with it set, and every sound stayed at 40%.
+    expect(src('net/OnlineGame.tsx')).toMatch(/\r?\n  useEffect\(\(\) => \(\) => setMicDuck\(false\), \[\]\);\r?\n/);
   });
 });
 

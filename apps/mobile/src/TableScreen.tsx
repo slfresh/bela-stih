@@ -74,11 +74,12 @@ import { callsOnTable } from './table/calls';
 import { pickAnnouncement } from './table/zvanja';
 import { BOT_AVATARS } from './table/bots';
 import type { ConfirmPlay } from './storage';
-import { cosmetics, room, roomStyle, type DeckStyle } from './cosmetics';
+import { cardLang, cosmetics, room, roomStyle, type DeckStyle } from './cosmetics';
 import { PerfProbe } from './dev/PerfProbe';
 import { EmoteStrip } from './table/EmoteStrip';
 import { GiftPicker } from './table/GiftPicker';
 import { MicButton, TakeClock } from './table/MicButton';
+import { HandReview } from './table/HandReview';
 import { SpeakingLine } from './table/SpeakingLine';
 import type { VoiceMic } from './voice/useVoiceRecorder';
 import { useTurnCues } from './table/useTurnCues';
@@ -107,7 +108,7 @@ import { Button } from './ui/Button';
 import { Check, Close, Coin, Crown, Eye, Pause, Star } from './ui/icons';
 import { EmoteFace } from './emoteArt';
 import { PressScale } from './ui/PressScale';
-import { font, ink, num, radius, space, stroke, surface, team, theme, type } from './theme';
+import { font, ink, num, radius, space, stroke, surface, team, theme, type, spring } from './theme';
 import { isPartner, seatTone } from './table/teamColour';
 
 /**
@@ -133,6 +134,12 @@ export interface SeatMeta {
    * or report. (A dropped player a bot stands in for is not one of these.)
    */
   pureBot?: boolean;
+  /**
+   * A person whose app sent an install ID (1.6.0), so a block of them can be
+   * kept. An older app's seat has none: a block would only hide them at this
+   * table, while the button promises it for good, so it is not offered.
+   */
+  blockable?: boolean;
 }
 
 export interface TableScreenProps {
@@ -245,6 +252,8 @@ export interface TableScreenProps {
   onHide?: (s: Seat, hide: boolean) => void;
   /** Online: report a player (the player's own e-mail). */
   onReport?: (s: Seat) => void;
+  /** Online: block a player for good on this device (identity.ts); hides them here too. */
+  onBlock?: (s: Seat) => void;
   /**
    * Online, where voice is on (the table's switch and the player's own): the
    * mic is offered, driving the online screen's recorder.
@@ -287,7 +296,7 @@ export function TableScreen(props: TableScreenProps) {
     playMode = 'easy', matchTarget = 1001, matchLog, series, matchDouble = false, askedRematch, waitingFor, onRematch, onForceRematch, rematchLabel,
     nextDeal, hold: tableHold = null, onPause, onResume, onPlayOn, reconnecting = false,
     handSort = 'auto', arrangeTip = false, onArrangeTip, confirmPlay = 'ambiguous', awaitEcho = false, refusedN = 0,
-    gifts, giftLanded, giftFrom, giftReadyAt = 0, onGift, giftReach, hidden, onHide, onReport,
+    gifts, giftLanded, giftFrom, giftReadyAt = 0, onGift, giftReach, hidden, onHide, onReport, onBlock,
     mic, micStatus = null, voiceMode = 'hold', speaking, muted, onMute,
   } = props;
 
@@ -345,6 +354,7 @@ export function TableScreen(props: TableScreenProps) {
   useEffect(() => {
     anchors.setMeta(metaId.handWidth, m.handWidth);
     anchors.setMeta(metaId.handCardMax, m.handCardMax);
+    anchors.setMeta(metaId.handReveal, m.handReveal);
   }, [anchors, m.handWidth, m.handCardMax]);
 
   // The trick cross is sized against the felt it is drawn in, not the window:
@@ -806,9 +816,15 @@ export function TableScreen(props: TableScreenProps) {
       connected: true,
     };
 
-  /** A puck that opens the gift picker (for its seat, or the table for mine). */
+  /**
+   * A puck that opens the gift picker (for its seat, or the table for mine).
+   * With gifts switched off (the server's switch), another person's puck still
+   * opens the player view: hiding, blocking, muting and reporting are not
+   * gifts. Decided from the props, not `moderatable`, so that leaving never
+   * swaps a puck between wrapped and bare, which would remount it.
+   */
   const giftPress = (s: Seat, child: ReactElement) => {
-    if (!onGift) return child;
+    if (!onGift && (s === mySeat || !onHide || !onReport || seatMeta?.[s]?.pureBot)) return child;
     const id = gifts?.[s] ?? null;
     return (
       <PressScale
@@ -1113,7 +1129,7 @@ export function TableScreen(props: TableScreenProps) {
             </Anchor>
             {view.multiplier > 1 && (
               <View style={styles.multBadge}>
-                <Text style={styles.plaqueMult}>×{view.multiplier}</Text>
+                <Text style={styles.plaqueMult} maxFontSizeMultiplier={1.3}>×{view.multiplier}</Text>
               </View>
             )}
           </>
@@ -1126,7 +1142,7 @@ export function TableScreen(props: TableScreenProps) {
                 </View>
               ))}
             </Anchor>
-            <Text style={styles.plaqueUndecided} numberOfLines={1}>
+            <Text style={styles.plaqueUndecided} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {lang.s.trumpQuestion}
             </Text>
           </>
@@ -1136,7 +1152,7 @@ export function TableScreen(props: TableScreenProps) {
           short phone once dropped the line for room, and then nobody could
           read who had called. */}
       {view.callerSeat !== null && (
-        <Text style={styles.plaqueCaller} numberOfLines={land ? 2 : 1}>
+        <Text style={styles.plaqueCaller} numberOfLines={land ? 2 : 1} maxFontSizeMultiplier={1.3}>
           {view.callerSeat === mySeat ? lang.s.calledByYou : lang.s.calledBy(meta(view.callerSeat).name)}
         </Text>
       )}
@@ -1242,7 +1258,7 @@ export function TableScreen(props: TableScreenProps) {
                 caption size), an eye where it does not: small phones and
                 the landscape felt leave 26-28 between the side cards. */}
             {peekW >= PEEK_TEXT_W ? (
-              <Text style={[styles.peekText, peeking && styles.peekTextOn]}>{lang.s.ui.lastTrick}</Text>
+              <Text style={[styles.peekText, peeking && styles.peekTextOn]} maxFontSizeMultiplier={1.3}>{lang.s.ui.lastTrick}</Text>
             ) : (
               <Eye size={16} colour={peeking ? theme.accent : ink.mid} />
             )}
@@ -1271,8 +1287,8 @@ export function TableScreen(props: TableScreenProps) {
         {revealRow}
         {floatTip !== null && revealRow === null && !land && (
           <View style={[styles.coachFloat, { maxWidth: bidFloatW }]} pointerEvents="none" accessibilityLiveRegion="polite">
-            <Text style={styles.coachFloatTitle}>{lang.s.ui.coachTitle}</Text>
-            <Text style={styles.coachFloatText}>{floatTip}</Text>
+            <Text style={styles.coachFloatTitle} maxFontSizeMultiplier={1.3}>{lang.s.ui.coachTitle}</Text>
+            <Text style={styles.coachFloatText} maxFontSizeMultiplier={1.3}>{floatTip}</Text>
           </View>
         )}
       </View>
@@ -1281,8 +1297,8 @@ export function TableScreen(props: TableScreenProps) {
       {floatTip !== null && revealRow === null && land && (
         <View style={styles.coachFloatLandBox} pointerEvents="none">
           <View style={[styles.coachFloat, styles.coachFloatLand]} accessibilityLiveRegion="polite">
-            <Text style={styles.coachFloatLandText} numberOfLines={2}>
-              <Text style={styles.coachLabel}>{lang.s.ui.coachTitle}: </Text>
+            <Text style={styles.coachFloatLandText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
+              <Text style={styles.coachLabel} maxFontSizeMultiplier={1.3}>{lang.s.ui.coachTitle}: </Text>
               {floatTip}
             </Text>
           </View>
@@ -1295,7 +1311,7 @@ export function TableScreen(props: TableScreenProps) {
     // Sideways there is no room for a row above the table AND a row below it,
     // so the partner sits on the far rim the way they would at a real table.
     <View
-      style={[styles.tableArea, { maxHeight: m.feltMaxHeight }]}
+      style={[styles.tableArea, { minHeight: m.feltMinHeight, maxHeight: m.feltMaxHeight }]}
       onLayout={() => anchors.bump()}
     >
       <View style={styles.midRow}>
@@ -1346,14 +1362,14 @@ export function TableScreen(props: TableScreenProps) {
         accessible
         accessibilityLabel={`${name}: ${call}`}
       >
-        <Text style={styles.callChipName} numberOfLines={1}>
+        <Text style={styles.callChipName} numberOfLines={1} maxFontSizeMultiplier={0}>
           {name}
         </Text>
-        <Text style={styles.callChipCall}>{call}</Text>
+        <Text style={styles.callChipCall} maxFontSizeMultiplier={0}>{call}</Text>
       </View>
     ) : (
       <View key={key} style={[styles.callChip, land && styles.callChipLand]}>
-        <Text style={[styles.callChipText, land && styles.callChipTextLand]}>
+        <Text style={[styles.callChipText, land && styles.callChipTextLand]} maxFontSizeMultiplier={0}>
           {name}: {call}
         </Text>
       </View>
@@ -1375,8 +1391,8 @@ export function TableScreen(props: TableScreenProps) {
   const promptList = [
     declaring && (
       <View key="zvanja" style={promptRow}>
-        <Text style={promptText}>{lang.s.askZvanja}</Text>
-        <Text style={promptHint}>
+        <Text style={promptText} maxFontSizeMultiplier={0}>{lang.s.askZvanja}</Text>
+        <Text style={promptHint} maxFontSizeMultiplier={0}>
           {autoSkipping
             ? lang.s.noZvanjaHere
             : marked.length === 0
@@ -1394,7 +1410,7 @@ export function TableScreen(props: TableScreenProps) {
     ),
     short && arranging && !arrangeInSlot && (
       <View key="arrange" style={[promptRow, short && styles.promptInline, coachRowUp && styles.coachRowShort]}>
-        <Text style={[promptText, short && styles.promptInlineText]} numberOfLines={2}>
+        <Text style={[promptText, short && styles.promptInlineText]} maxFontSizeMultiplier={0}>
           {lang.s.ui.arrangeHint}
         </Text>
         <Button label={lang.s.ui.arrangeDone} tone="strong" compact onPress={() => setArranging(false)} />
@@ -1402,36 +1418,36 @@ export function TableScreen(props: TableScreenProps) {
     ),
     !settled && !declaring && view.mustDeclare && view.myDeclarations.length > 0 && (
       <View key="declarations" style={promptRow}>
-        <Text style={promptText}>
+        <Text style={promptText} maxFontSizeMultiplier={0}>
           {lang.s.declarations}:{' '}
           {view.myDeclarations.map((d) => lang.declaration({ ...d, seat: mySeat })).join(', ')}
         </Text>
-        {!m.compact && <Text style={promptHint}>{lang.s.declareHint}</Text>}
+        {!m.compact && <Text style={promptHint} maxFontSizeMultiplier={0}>{lang.s.declareHint}</Text>}
       </View>
     ),
     // Asked already by the zvanja question above: the same question twice
     // took a whole row and pushed Prijavi and Nemam under Android's buttons.
     !settled && !declaring && view.canDeclare === true && (
       <View key="claim" style={promptRow}>
-        <Text style={promptHint}>{lang.s.claimZvanjaHint}</Text>
+        <Text style={promptHint} maxFontSizeMultiplier={0}>{lang.s.claimZvanjaHint}</Text>
       </View>
     ),
     arranging && !short && (
       <View key="arrange" style={promptRow}>
-        <Text style={promptText}>{lang.s.ui.arrangeHint}</Text>
+        <Text style={promptText} maxFontSizeMultiplier={0}>{lang.s.ui.arrangeHint}</Text>
         <Button label={lang.s.ui.arrangeDone} tone="strong" onPress={() => setArranging(false)} />
       </View>
     ),
     !settled && view.canAnnounceBela && !blind && (
       <View key="bela" style={[promptRow, coach && !land && (short ? styles.coachRowShort : styles.coachRow)]}>
-        <Text style={promptText}>{lang.s.belaHint}</Text>
+        <Text style={promptText} maxFontSizeMultiplier={0}>{lang.s.belaHint}</Text>
       </View>
     ),
-    // Two lines, always: the row keeps one height whatever it says.
+    // The normal row reserves two lines; large text can grow in the viewport.
     coachShown && (
       <View key="coach" style={[promptRow, short ? styles.coachRowShort : styles.coachRow]}>
-        <Text style={[promptHint, styles.coachText]} numberOfLines={2}>
-          <Text style={styles.coachLabel}>{lang.s.ui.coachTitle}: </Text>
+        <Text style={[promptHint, styles.coachText]} maxFontSizeMultiplier={0}>
+          <Text style={styles.coachLabel} maxFontSizeMultiplier={0}>{lang.s.ui.coachTitle}: </Text>
           {coachLine}
         </Text>
       </View>
@@ -1468,6 +1484,7 @@ export function TableScreen(props: TableScreenProps) {
           freePlay={cardsFree}
           width={m.handWidth}
           maxCardW={m.handCardMax}
+          reveal={m.handReveal}
           arranging={arranging}
           onSwap={hand.swap}
           // On my turn the cards take the touch, so the hold has to be theirs
@@ -1540,6 +1557,7 @@ export function TableScreen(props: TableScreenProps) {
     <>
       <Button
         label={lang.s.declareMarked}
+        testID="declare-announce"
         tone={marked.length >= 3 && markingIsZvanje ? 'strong' : 'plain'}
         compact={land}
         onPress={() => {
@@ -1549,6 +1567,7 @@ export function TableScreen(props: TableScreenProps) {
       />
       <Button
         label={lang.s.noneToDeclare}
+        testID="declare-skip"
         tone="plain"
         compact={land}
         onPress={() => answer({ type: 'DECLARE_SKIP', seat: mySeat })}
@@ -1647,11 +1666,11 @@ export function TableScreen(props: TableScreenProps) {
         {mic.phase === 'recording' ? (
           <TakeClock startedAt={mic.startedAt} style={styles.voiceBarText} />
         ) : micStatus ? (
-          <Text style={styles.voiceBarText} numberOfLines={2}>
+          <Text style={styles.voiceBarText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
             {micStatus}
           </Text>
         ) : otherSpeaker === null ? (
-          <Text style={styles.voiceBarHint} numberOfLines={2}>
+          <Text style={styles.voiceBarHint} numberOfLines={2} maxFontSizeMultiplier={1.3}>
             {voiceMode === 'tap' ? lang.s.ui.voiceBarHintTap : lang.s.ui.voiceBarHintHold}
           </Text>
         ) : null}
@@ -1688,7 +1707,7 @@ export function TableScreen(props: TableScreenProps) {
   // mid-deal, and a question before it acts. A finished match's own sheet
   // says what comes next, so the corner is empty then.
   const leaveButton = !matchOver ? (
-    <Button label={finishLabel} tone="plain" compact style={short ? styles.leaveSlim : undefined} onPress={requestLeave} />
+    <Button label={finishLabel} testID="leave" tone="plain" compact style={short ? styles.leaveSlim : undefined} onPress={requestLeave} />
   ) : null;
   // Private tables only, and only while there is a match to stop: a phone
   // rings, one tap, and the table waits for everyone.
@@ -1711,6 +1730,7 @@ export function TableScreen(props: TableScreenProps) {
   // is a ResizeObserver: a pure move fires nothing). Re-measure after each
   // such commit, so the next sprite flies to where things are now.
   const reflowKey = [
+    m.fontScale,
     // The text itself, not just its presence: a second line moves things too.
     status ?? '',
     spokenCalls.length,
@@ -1725,11 +1745,21 @@ export function TableScreen(props: TableScreenProps) {
     anchors.bump();
   }, [anchors, reflowKey]);
 
+  // "Pregled ruke": the deal's tricks from the public history, over the result sheet.
+  const [reviewing, setReviewing] = useState(false);
+  useEffect(() => {
+    if (!settled) setReviewing(false);
+  }, [settled]);
+  const reviewable = settled && !!view.history && view.history.tricks.length > 0;
   const lostMatch = matchOver && winnerTeam !== null && winnerTeam !== teamOf(mySeat);
   const resultSheet = settled ? (
     <Animated.View
       style={[styles.resultBackdrop, lostMatch && styles.resultBackdropLost]}
       pointerEvents="box-none"
+      // Under "Pregled ruke" the sheet steps out for a screen reader, as the
+      // table does (the layer below): the review's accessibilityViewIsModal is
+      // iOS-only, and TalkBack and the web reach whatever is not hidden outright.
+      aria-hidden={reviewing}
       entering={reduced ? undefined : FadeIn.duration(220)}
     >
       <DealResult
@@ -1741,6 +1771,7 @@ export function TableScreen(props: TableScreenProps) {
         matchScores={matchScores}
         matchOver={matchOver}
         award={banner}
+        onReview={reviewable ? () => setReviewing(true) : undefined}
         winnerLabel={winnerTeam !== null ? lang.team(winnerTeam, mySeat) : ''}
         weWon={matchOver && winnerTeam !== null ? winnerTeam === teamOf(mySeat) : null}
         renonsText={
@@ -1791,12 +1822,22 @@ export function TableScreen(props: TableScreenProps) {
       <SafeAreaView style={[styles.safe, { backgroundColor: baize.page }]} edges={['top', 'bottom', 'left', 'right']}>
         {/* A rotation or a window resize moves everything at once. */}
         <View style={[styles.root, land && styles.rootLand, short && styles.rootShort]} onLayout={() => anchors.bump()}>
+          {/* The table, in one layer under the overlays after it, so that "Pregled
+              ruke" can hide all of it from a screen reader at once. Never
+              flattened: flipping aria-hidden on a view Fabric had flattened
+              would create it, and move the whole table under a new parent. */}
+          <View collapsable={false} style={[styles.layer, land && styles.layerLand, short && styles.layerShort]} aria-hidden={reviewing}>
           {land ? (
             // Turned sideways there is no vertical room to stack chrome above
             // and below the felt, so everything that is not the table itself
             // moves into the two rails and the middle keeps its full height.
             <>
-              <View style={[styles.rail, { width: m.railW }]}>
+              <ScrollView
+                style={[styles.railScroll, { width: m.railW }]}
+                contentContainerStyle={styles.rail}
+                onScroll={() => anchors.bump()}
+                scrollEventThrottle={16}
+              >
                 <ProfileBar profile={profile} vertical holdMs={awardHold} coinCount={awardCoins} reduced={reduced} onLongPress={toggleProbe} />
                 <TableHeader
                   lang={lang}
@@ -1812,12 +1853,19 @@ export function TableScreen(props: TableScreenProps) {
                 />
                 {plaque}
                 {calls}
-              </View>
+              </ScrollView>
 
               <View style={styles.centre}>
-                {status ? <Text style={[styles.status, statusIsError && styles.statusError]} role={statusIsError ? 'alert' : undefined} accessibilityLiveRegion={statusIsError ? 'assertive' : 'none'}>{status}</Text> : null}
-                {felt}
-                {prompts}
+                <ScrollView
+                  style={styles.informationScroll}
+                  contentContainerStyle={styles.centreInformation}
+                  onScroll={() => anchors.bump()}
+                  scrollEventThrottle={16}
+                >
+                  {status ? <Text style={[styles.status, statusIsError && styles.statusError]} role={statusIsError ? 'alert' : undefined} accessibilityLiveRegion={statusIsError ? 'assertive' : 'none'} maxFontSizeMultiplier={0}>{status}</Text> : null}
+                  {felt}
+                  {prompts}
+                </ScrollView>
                 {/* My puck beside my fan, on the faces' side: between my cards
                     and the emotes, at the bottom, as portrait has it under the
                     fan. The rails have no height to spare for it. */}
@@ -1827,7 +1875,12 @@ export function TableScreen(props: TableScreenProps) {
                 </View>
               </View>
 
-              <View style={[styles.rail, styles.railRight, { width: m.railW }]}>
+              <ScrollView
+                style={[styles.railScroll, { width: m.railW }]}
+                contentContainerStyle={[styles.rail, styles.railRight]}
+                onScroll={() => anchors.bump()}
+                scrollEventThrottle={16}
+              >
                 {pauseButton}
                 {leaveButton}
                 {/* The emote box, in the rail's free gap under the leave
@@ -1859,37 +1912,47 @@ export function TableScreen(props: TableScreenProps) {
                     </View>
                   </View>
                 )}
-              </View>
+              </ScrollView>
             </>
           ) : (
             <>
-              {/* wallet / level strip, and leaving in the top corner */}
-              <View style={styles.topRow}>
-                <View style={styles.topRowGrow}>
-                  <ProfileBar profile={profile} slim={short} holdMs={awardHold} coinCount={awardCoins} reduced={reduced} onLongPress={toggleProbe} />
+              {/* Information can grow with system text. The hand and actions
+                  below this viewport always stay inside the safe area. */}
+              <ScrollView
+                testID="table-information"
+                style={styles.informationScroll}
+                contentContainerStyle={[styles.portraitInformation, short && styles.layerShort]}
+                onScroll={() => anchors.bump()}
+                scrollEventThrottle={16}
+              >
+                {/* wallet / level strip, and leaving in the top corner */}
+                <View style={styles.topRow}>
+                  <View style={styles.topRowGrow}>
+                    <ProfileBar profile={profile} slim={short} holdMs={awardHold} coinCount={awardCoins} reduced={reduced} onLongPress={toggleProbe} />
+                  </View>
+                  {pauseButton}
+                  {leaveButton}
                 </View>
-                {pauseButton}
-                {leaveButton}
-              </View>
-              {status && !shed ? <Text style={[styles.status, statusIsError && styles.statusError]} role={statusIsError ? 'alert' : undefined} accessibilityLiveRegion={statusIsError ? 'assertive' : 'none'}>{status}</Text> : null}
+                {status && !shed ? <Text style={[styles.status, statusIsError && styles.statusError]} role={statusIsError ? 'alert' : undefined} accessibilityLiveRegion={statusIsError ? 'assertive' : 'none'} maxFontSizeMultiplier={0}>{status}</Text> : null}
 
-              {/* score strip: match score, plus this deal's running count */}
-              <TableHeader
-                lang={lang}
-                mySeat={mySeat}
-                matchScores={matchScores}
-                progress={view.dealProgress}
-                slim={short}
-                reduced={reduced}
-                winner={matchOver ? winnerTeam : null}
-                series={series}
-                target={matchTarget}
-                mode={playMode}
-              />
+                {/* score strip: match score, plus this deal's running count */}
+                <TableHeader
+                  lang={lang}
+                  mySeat={mySeat}
+                  matchScores={matchScores}
+                  progress={view.dealProgress}
+                  slim={short}
+                  reduced={reduced}
+                  winner={matchOver ? winnerTeam : null}
+                  series={series}
+                  target={matchTarget}
+                  mode={playMode}
+                />
 
-              {felt}
-              {calls}
-              {prompts}
+                {felt}
+                {calls}
+                {prompts}
+              </ScrollView>
               {handBlock}
               {/* My own disc, centred under my cards and above the faces. Its
                   row lets touches through: a short column tucks it into the
@@ -1901,7 +1964,7 @@ export function TableScreen(props: TableScreenProps) {
                   arranging moves nothing under the finger. */}
               {arrangeInSlot && (
                 <View style={styles.arrangeSlot}>
-                  <Text style={styles.arrangeSlotText} numberOfLines={2}>
+                  <Text style={styles.arrangeSlotText} numberOfLines={2} maxFontSizeMultiplier={1.3}>
                     {lang.s.ui.arrangeHint}
                   </Text>
                   <Button label={lang.s.ui.arrangeDone} tone="strong" compact onPress={() => setArranging(false)} />
@@ -1911,26 +1974,47 @@ export function TableScreen(props: TableScreenProps) {
               {/* actions: bidding, declaring, bela — leaving is the top corner.
                   Kept (under the results sheet) while a take outlasts the deal. */}
               {(!settled || heldOver) && (
-                <View style={styles.actionsRow}>
+                <ScrollView
+                  testID="table-actions"
+                  style={[styles.actionScroll, { maxHeight: m.height * 0.3 }]}
+                  contentContainerStyle={styles.actionsRow}
+                  onScroll={() => anchors.bump()}
+                  scrollEventThrottle={16}
+                >
                   {micButton}
                   {tapTake && micButton ? micCancel(EMOTE_TOGGLE, { top: 8, bottom: 8, left: ROW_GAP / 2, right: 8 }) : emoteToggle}
                   {micButton && <View style={styles.micBalance} />}
                   {settled || autoSkipping ? null : declareButtons ?? (
                     <NonCardActions options={options} lang={lang} onChoose={send} short={short} />
                   )}
-                </View>
+                </ScrollView>
               )}
             </>
           )}
+          </View>
 
           {resultSheet}
+          {reviewing && view.history && (
+            <HandReview
+              lang={lang}
+              history={view.history}
+              mySeat={mySeat}
+              nameOf={(x) => meta(x).name}
+              deckStyle={deck}
+              ground={baize.page}
+              reduced={reduced}
+              onClose={() => setReviewing(false)}
+            />
+          )}
 
           {/* sprites, always last */}
           <EffectsOverlay bus={fxBus} />
           {__DEV__ && probe && <PerfProbe />}
 
-          {/* The gift picker: an overlay, so opening it moves no row of the table. */}
-          {giftTarget !== null && onGift && (
+          {/* The gift picker: an overlay, so opening it moves no row of the table.
+              Without gifts it is only ever the player view, and one someone is
+              in the middle of stays when the switch flips. */}
+          {giftTarget !== null && (onGift || moderating) && (
             <GiftPicker
               lang={lang}
               target={giftTarget}
@@ -1950,6 +2034,15 @@ export function TableScreen(props: TableScreenProps) {
                         onHide(who, !was);
                       },
                       onReport: () => onReport(giftTarget),
+                      ...(onBlock && seatMeta?.[giftTarget]?.blockable
+                        ? {
+                            onBlock: () => {
+                              const who = giftTarget;
+                              shutGifts();
+                              onBlock(who);
+                            },
+                          }
+                        : {}),
                       ...(onMute && mic
                         ? {
                             muted: muted?.includes(giftTarget) ?? false,
@@ -1974,7 +2067,7 @@ export function TableScreen(props: TableScreenProps) {
                 // Belt and braces: the grid is gone by now whenever a gift
                 // cannot be sent, and a send that slipped through anyway must
                 // not spend coins the table would refuse.
-                if (giftable) onGift(id, to);
+                if (giftable) onGift?.(id, to);
               }}
             />
           )}
@@ -2111,8 +2204,8 @@ const TableHeader = memo(function TableHeader({
         <Animated.View
           style={[styles.teamPill, slim && styles.teamPillSlim, { backgroundColor: team.usDim, borderColor: team.usEdge }, swellUs]}
         >
-          <Text style={styles.pillLabel}>{lang.team(us, mySeat)}</Text>
-          <Text style={[styles.pillValue, slim && styles.pillValueSlim, { color: team.usInk }]}>{usScore}</Text>
+          <Text style={styles.pillLabel} maxFontSizeMultiplier={0}>{lang.team(us, mySeat)}</Text>
+          <Text style={[styles.pillValue, slim && styles.pillValueSlim, { color: team.usInk }]} maxFontSizeMultiplier={0}>{usScore}</Text>
         </Animated.View>
         {seriesShown && (
           // Ours first, like the pills either side of it.
@@ -2122,7 +2215,7 @@ const TableHeader = memo(function TableHeader({
             accessibilityLabel={`${lang.s.ui.seriesScore} ${series![us]} : ${series![them]}`}
           >
             <Crown size={11} />
-            <Text style={styles.seriesChipText}>
+            <Text style={styles.seriesChipText} maxFontSizeMultiplier={0}>
               {series![us]}:{series![them]}
             </Text>
           </View>
@@ -2132,18 +2225,18 @@ const TableHeader = memo(function TableHeader({
         >
           {/* Side by side the two pills mirror each other around the centre;
               stacked in a rail there is no centre, so both read label, value. */}
-          {vertical && <Text style={styles.pillLabel}>{lang.team(them, mySeat)}</Text>}
-          <Text style={[styles.pillValue, slim && styles.pillValueSlim, { color: team.themInk }]}>{themScore}</Text>
-          {!vertical && <Text style={styles.pillLabel}>{lang.team(them, mySeat)}</Text>}
+          {vertical && <Text style={styles.pillLabel} maxFontSizeMultiplier={0}>{lang.team(them, mySeat)}</Text>}
+          <Text style={[styles.pillValue, slim && styles.pillValueSlim, { color: team.themInk }]} maxFontSizeMultiplier={0}>{themScore}</Text>
+          {!vertical && <Text style={styles.pillLabel} maxFontSizeMultiplier={0}>{lang.team(them, mySeat)}</Text>}
         </Animated.View>
       </View>
 
       {progress ? (
         // The last trick's +10 flies here.
-        <Anchor id={anchorId.running}>
-          <Text style={[live!, vertical && styles.centreText, slim && styles.liveSlim]}>
+        <Anchor id={anchorId.running} style={styles.runningScore}>
+          <Text style={[live!, vertical && styles.centreText, slim && styles.liveSlim]} maxFontSizeMultiplier={0}>
             {usRun} : {themRun}
-            <Text style={styles.subDim}>
+            <Text style={styles.subDim} maxFontSizeMultiplier={0}>
               {vertical ? '\n' : '   '}
               {progress.callerNeeds === 0
                 ? lang.s.contractSafe
@@ -2152,7 +2245,7 @@ const TableHeader = memo(function TableHeader({
           </Text>
         </Anchor>
       ) : (
-        <Text style={styles.subDim}>
+        <Text style={[styles.subDim, styles.runningScore]} maxFontSizeMultiplier={0}>
           {lang.s.gameToTarget(target)} · {modeName(lang, mode)}
         </Text>
       )}
@@ -2253,7 +2346,7 @@ const ProfileBar = memo(
         style={[styles.profileBar, vertical && styles.profileBarCol, slim && styles.profileBarSlim]}
       >
         <Animated.View style={[styles.levelBadge, badgeStyle]}>
-          <Text style={styles.levelText}>{p.level}</Text>
+          <Text style={styles.levelText} maxFontSizeMultiplier={1.3}>{p.level}</Text>
         </Animated.View>
         <View style={[styles.xpWrap, vertical && styles.xpWrapCol]}>
           <View style={styles.xpTrack}>
@@ -2262,7 +2355,7 @@ const ProfileBar = memo(
         </View>
         <Anchor id={anchorId.wallet}>
           <View style={styles.coinsRow}>
-            <Text style={styles.coins}>{coins}</Text>
+            <Text style={styles.coins} maxFontSizeMultiplier={1.3}>{coins}</Text>
             <Coin size={12} />
           </View>
         </Anchor>
@@ -2287,6 +2380,7 @@ function Hand({
   freePlay = false,
   width,
   maxCardW,
+  reveal,
   arranging = false,
   marking = false,
   marked = [],
@@ -2320,6 +2414,8 @@ function Hand({
   width: number;
   /** Height budget, expressed as a card width; landscape sets it low. */
   maxCardW?: number;
+  /** The fan's overlap (metrics.handReveal); "Velike karte" tightens it. */
+  reveal?: number;
   /** Arrange mode: taps swap cards and can never play one. */
   arranging?: boolean;
   onSwap?: (idA: string, idB: string) => void;
@@ -2430,7 +2526,7 @@ function Hand({
     [anchors],
   );
 
-  const fit = fitHand(width, cards.length, maxCardW);
+  const fit = fitHand(width, cards.length, maxCardW, reveal);
   const mid = (cards.length - 1) / 2;
   const lift = 14 * fit.scale;
   // The arc pushes the outer cards DOWN, and `alignItems: flex-end` had already
@@ -2657,7 +2753,7 @@ const FanCard = memo(
       liftedTo.current = lift;
       liftV.value = reduced
         ? withTiming(lift, { duration: 120 })
-        : withDelay(rippleDelay, withSpring(lift, { damping: 16, stiffness: 190, mass: 0.6 }));
+        : withDelay(rippleDelay, withSpring(lift, spring.lift));
     }, [liftV, lift, rippleDelay, reduced]);
     // The card's arc, tilt and lift on one view, as 1.2.5 had it. Splitting the
     // tilt out into a plain view of its own (so that a lost animated value
@@ -2701,7 +2797,7 @@ const FanCard = memo(
         // sets off at the fan's size rather than popping from the box's.
         if (Number.isFinite(x) && w > 0) {
           const cardH = width * CARD_ASPECT;
-          anchors.set(anchorId.card(id), { x: x + w / 2 - width / 2, y: y + h / 2 - cardH / 2, w: width, h: cardH });
+          anchors.set(anchorId.card(id), { x: x + w / 2 - width / 2, y: y + h / 2 - cardH / 2, w: width, h: cardH, tilt: rotate });
         }
         onPress(id);
       });
@@ -2715,13 +2811,26 @@ const FanCard = memo(
        <Animated.View style={motion}>
         <Pressable
           ref={ref}
-          disabled={disabled}
+          // Touch: only a card that takes no tap is disabled; an illegal card on
+          // my turn still takes one (it shakes and says why). `undefined`, not
+          // `false`: RN 0.86's Pressable writes any non-null `disabled` over the
+          // accessibilityState below, and every card on my turn read as playable.
+          disabled={disabled || undefined}
           onPress={press}
           onLongPress={onLongPress}
           delayLongPress={500}
           // Vertical only: horizontal slop would overlap the neighbouring
           // card in touch space and make mis-taps MORE likely, not less.
           hitSlop={{ top: 12, bottom: 8 }}
+          // TalkBack (1.6.0): each card is a button that says its name ("dečko
+          // srce": the rank word, not the genitive a zvanje is said in) and
+          // whether it may be played now - an illegal card on my turn may not.
+          // (Android disables the native view for that too, and touch then
+          // reaches this Pressable only through the card face drawn inside it.)
+          accessibilityRole="button"
+          accessibilityLabel={cardLang().cardName(card)}
+          accessibilityState={{ disabled: disabled || dimmed }}
+          testID={`card-${id}`}
         >
           <PlayingCard
             card={card}
@@ -2856,6 +2965,7 @@ function NonCardActions({
         return (
           <Button
             key={i}
+            testID={`action-${i}`}
             label={label}
             accessibilityLabel={lang.action(a)}
             tone={isBela ? 'bela' : strong ? 'strong' : 'plain'}
@@ -2903,6 +3013,7 @@ function DealResult({
   onNext,
   onFinish,
   finishLabel,
+  onReview,
   reduced = false,
   voiceBar = null,
   wide = false,
@@ -2950,6 +3061,8 @@ function DealResult({
   onNext: () => void;
   onFinish: () => void;
   finishLabel: string;
+  /** "Pregled ruke": opens the deal's tricks; absent when there is no history to show. */
+  onReview?: () => void;
 }) {
   const us = teamOf(mySeat);
   const them = (1 - us) as TeamId;
@@ -2967,7 +3080,7 @@ function DealResult({
     const arrives = order * 60 + 220;
     return (
     <Animated.View style={[styles.resultRow, opts.hero && styles.resultHero]} key={label} entering={enter()}>
-      <Text style={[styles.resultLabel, opts.hero && styles.resultLabelHero]}>{label}</Text>
+      <Text style={[styles.resultLabel, opts.hero && styles.resultLabelHero]} maxFontSizeMultiplier={1.3}>{label}</Text>
       <Pair
         us={v[us]}
         them={v[them]}
@@ -2999,6 +3112,7 @@ function DealResult({
       onNext={onNext}
       onFinish={onFinish}
       finishLabel={finishLabel}
+      onReview={onReview}
       pinned={pinFoot}
     />
   );
@@ -3030,7 +3144,7 @@ function DealResult({
           <View style={[styles.sheetBand, matchOver ? (weWon === false ? styles.sheetBandLost : styles.sheetBandMatch) : styles.sheetBandPlain]}>
             {matchOver && weWon !== false && <Crown size={26} />}
             <View style={styles.sheetBandText}>
-              <Text style={styles.sheetTitle} numberOfLines={2}>
+              <Text style={styles.sheetTitle} numberOfLines={2} maxFontSizeMultiplier={1.3}>
                 {/* The winner's name came with an event this client missed
                     too: then the score below is all there is to say. */}
                 {matchOver
@@ -3043,14 +3157,14 @@ function DealResult({
                       : lang.s.matchScore
                   : lang.s.dealResult}
               </Text>
-              <Text style={styles.sheetVerdict} numberOfLines={2}>
+              <Text style={styles.sheetVerdict} numberOfLines={2} maxFontSizeMultiplier={1.3}>
                 {lang.s.ui.resultMissed}
               </Text>
             </View>
           </View>
           <View style={styles.resultHeads}>
-            <Text style={[styles.resultHead, styles.resultHeadUs]}>{lang.team(us, mySeat)}</Text>
-            <Text style={[styles.resultHead, styles.resultHeadThem]}>{lang.team(them, mySeat)}</Text>
+            <Text style={[styles.resultHead, styles.resultHeadUs]} maxFontSizeMultiplier={1.3}>{lang.team(us, mySeat)}</Text>
+            <Text style={[styles.resultHead, styles.resultHeadThem]} maxFontSizeMultiplier={1.3}>{lang.team(them, mySeat)}</Text>
           </View>
           {row(lang.s.matchScore, matchScores, { hero: true })}
           {pinFoot ? null : foot}
@@ -3097,7 +3211,7 @@ function DealResult({
       >
         {matchOver && weWon !== false && <Crown size={26} />}
         <View style={styles.sheetBandText}>
-          <Text style={[styles.sheetTitle, stiglja && !matchOver && styles.sheetTitleStiglja]} numberOfLines={2}>
+          <Text style={[styles.sheetTitle, stiglja && !matchOver && styles.sheetTitleStiglja]} numberOfLines={2} maxFontSizeMultiplier={1.3}>
             {matchOver
               ? weWon === null
                 ? lang.s.winner(winnerLabel)
@@ -3111,21 +3225,20 @@ function DealResult({
           {call && (
             <View style={styles.sheetCall}>
               {call.trump && <SuitPip suit={call.trump} size={14} />}
-              <Text style={styles.sheetCallText} numberOfLines={1}>
+              <Text style={styles.sheetCallText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 {call.name === null ? lang.s.calledByYou : lang.s.calledBy(call.name)}
                 {call.multiplier > 1 ? ` · ×${call.multiplier}` : ''}
               </Text>
             </View>
           )}
-          <Text style={styles.sheetVerdict} numberOfLines={3}>
+          <Text style={styles.sheetVerdict} numberOfLines={3} maxFontSizeMultiplier={1.3}>
             {verdict}
           </Text>
         </View>
         {!matchOver && (
           <Animated.Text
             style={[styles.sheetWord, made ? styles.sheetWordMade : styles.sheetWordFailed]}
-            entering={reduced ? undefined : ZoomIn.springify().damping(14).delay(120)}
-          >
+            entering={reduced ? undefined : ZoomIn.springify().damping(14).delay(120)} maxFontSizeMultiplier={1.3}>
             {made ? lang.s.madeShort : lang.s.failedShort}
           </Animated.Text>
         )}
@@ -3134,7 +3247,7 @@ function DealResult({
       {wrongCard && wrongCard.length > 0 && (
         <View style={styles.wrongCardBox} accessible>
           {wrongCard.map((line) => (
-            <Text key={line} style={styles.wrongCardText}>
+            <Text key={line} style={styles.wrongCardText} maxFontSizeMultiplier={1.3}>
               {line}
             </Text>
           ))}
@@ -3143,8 +3256,8 @@ function DealResult({
 
       {/* the columns, ours first */}
       <View style={styles.resultHeads}>
-        <Text style={[styles.resultHead, styles.resultHeadUs]}>{lang.team(us, mySeat)}</Text>
-        <Text style={[styles.resultHead, styles.resultHeadThem]}>{lang.team(them, mySeat)}</Text>
+        <Text style={[styles.resultHead, styles.resultHeadUs]} maxFontSizeMultiplier={1.3}>{lang.team(us, mySeat)}</Text>
+        <Text style={[styles.resultHead, styles.resultHeadThem]} maxFontSizeMultiplier={1.3}>{lang.team(them, mySeat)}</Text>
       </View>
       {row(lang.s.cardsAndLastTrick, result.trickPoints)}
       {result.valatTeam !== null && row(lang.s.valat, result.valatBonus)}
@@ -3153,7 +3266,7 @@ function DealResult({
       {/* Announced above, credited to the OTHER side in "Upisano" below — say
           so, rather than letting the reader hunt for the missing points. */}
       {result.tricksWon.some((t, i) => t === 0 && result.declarationPoints[i]! > 0) && (
-        <Text style={styles.voidNote}>{lang.s.zvanjaNoTrickToOpponents}</Text>
+        <Text style={styles.voidNote} maxFontSizeMultiplier={1.3}>{lang.s.zvanjaNoTrickToOpponents}</Text>
       )}
       {result.bela[0] + result.bela[1] > 0 && row(lang.s.bela, result.bela)}
       {rule}
@@ -3177,7 +3290,7 @@ function DealResult({
           {rule}
           {row(lang.s.ui.dealsWon, summary.won)}
           {summary.best && (
-            <Animated.Text style={styles.summaryNote} entering={enter()}>
+            <Animated.Text style={styles.summaryNote} entering={enter()} maxFontSizeMultiplier={1.3}>
               {lang.s.ui.bestDeal(summary.best.points, summary.best.deal)}
             </Animated.Text>
           )}
@@ -3186,17 +3299,17 @@ function DealResult({
 
       {award && (award.xp > 0 || award.coins > 0 || award.levelUp !== null) && (
         <Animated.View style={styles.sheetAward} entering={enter()}>
-          {award.xp > 0 && <Text style={styles.sheetAwardText}>+{award.xp} XP</Text>}
+          {award.xp > 0 && <Text style={styles.sheetAwardText} maxFontSizeMultiplier={1.3}>+{award.xp} XP</Text>}
           {award.coins > 0 && (
             <View style={styles.sheetAwardCoins}>
-              <Text style={styles.sheetAwardText}>+{award.coins}</Text>
+              <Text style={styles.sheetAwardText} maxFontSizeMultiplier={1.3}>+{award.coins}</Text>
               <Coin size={13} />
             </View>
           )}
           {award.levelUp !== null && (
             <View style={styles.sheetLevel}>
               <Star size={14} />
-              <Text style={styles.sheetLevelText}>
+              <Text style={styles.sheetLevelText} maxFontSizeMultiplier={1.3}>
                 {lang.s.ui.level} {award.levelUp}
               </Text>
             </View>
@@ -3226,6 +3339,7 @@ function ResultFoot({
   onNext,
   onFinish,
   finishLabel,
+  onReview,
   pinned = false,
 }: {
   lang: Lang;
@@ -3241,6 +3355,7 @@ function ResultFoot({
   onNext: () => void;
   onFinish: () => void;
   finishLabel: string;
+  onReview?: () => void;
   /** In the pinned voice bar (sideways): no gap above, flush right. */
   pinned?: boolean;
 }) {
@@ -3252,16 +3367,16 @@ function ResultFoot({
         // two answers sit side by side like a deal's.
         <View style={series ? styles.sheetFoot : styles.resultButtons}>
           {/* The double win, said before the tally it doubled. */}
-          {matchDouble && <Text style={styles.doubleLine}>{lang.s.ui.doubleWinLine}</Text>}
+          {matchDouble && <Text style={styles.doubleLine} maxFontSizeMultiplier={1.3}>{lang.s.ui.doubleWinLine}</Text>}
           {series && (
-            <Text style={styles.seriesLine}>
+            <Text style={styles.seriesLine} maxFontSizeMultiplier={1.3}>
               {lang.s.ui.seriesScore}  {series[0]} : {series[1]}
             </Text>
           )}
           {onRematch && (
             <>
               {askedRematch ? (
-                <Text style={styles.subDim}>
+                <Text style={styles.subDim} maxFontSizeMultiplier={1.3}>
                   {waitingFor > 0 ? lang.s.ui.waitingForRematch(waitingFor) : lang.s.ui.rematchAsked}
                 </Text>
               ) : (
@@ -3273,6 +3388,7 @@ function ResultFoot({
               )}
             </>
           )}
+          {onReview && <Button label={lang.s.ui.reviewHand} testID="review" tone="plain" onPress={onReview} />}
           <Button label={finishLabel} tone="plain" onPress={onFinish} />
         </View>
       ) : (
@@ -3280,8 +3396,9 @@ function ResultFoot({
           {nextDeal ? (
             <NextDealButton lang={lang} next={nextDeal} onNext={onNext} />
           ) : (
-            <Button label={lang.s.nextDeal} tone="strong" onPress={onNext} />
+            <Button label={lang.s.nextDeal} testID="next-deal" tone="strong" onPress={onNext} />
           )}
+          {onReview && <Button label={lang.s.ui.reviewHand} testID="review" tone="plain" onPress={onReview} />}
           <Button label={finishLabel} tone="plain" onPress={onFinish} />
         </View>
       )}
@@ -3313,13 +3430,13 @@ function NextDealButton({ lang, next, onNext }: { lang: Lang; next: NextDealInfo
       <View style={styles.nextReady} accessibilityLiveRegion="polite">
         <View style={styles.nextReadyRow}>
           <Check size={14} />
-          <Text style={styles.nextReadyText}>
+          <Text style={styles.nextReadyText} maxFontSizeMultiplier={1.3}>
             {lang.s.ui.nextReady}
             {count}
           </Text>
         </View>
         {next.waitingFor.length > 0 && (
-          <Text style={styles.subDim} numberOfLines={1}>
+          <Text style={styles.subDim} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {lang.s.ui.nextWaitingFor(next.waitingFor.join(', '))}
           </Text>
         )}
@@ -3365,9 +3482,9 @@ function Pair({
   const b = useCountUp(them, 600, { reduced, from: from?.[1] ?? them, delayMs: delay });
   const pair = (
     <View style={styles.pair}>
-      <Text style={[styles.pairValue, styles.pairUs, hero && styles.pairHero]}>{a}</Text>
-      <Text style={[styles.pairSep, hero && styles.pairHero]}>:</Text>
-      <Text style={[styles.pairValue, styles.pairThem, hero && styles.pairHero]}>{b}</Text>
+      <Text style={[styles.pairValue, styles.pairUs, hero && styles.pairHero]} maxFontSizeMultiplier={1.3}>{a}</Text>
+      <Text style={[styles.pairSep, hero && styles.pairHero]} maxFontSizeMultiplier={1.3}>:</Text>
+      <Text style={[styles.pairValue, styles.pairThem, hero && styles.pairHero]} maxFontSizeMultiplier={1.3}>{b}</Text>
     </View>
   );
   return anchor ? <Anchor id={anchor}>{pair}</Anchor> : pair;
@@ -3375,10 +3492,20 @@ function Pair({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.feltDeep },
-  root: { flex: 1, padding: 12, gap: 8 },
+  // The table's box: its padding, and the overlays (the sheet, the review, the
+  // sprites, the pickers) laid over all of it.
+  root: { flex: 1, padding: 12 },
+  rootLand: { paddingVertical: 6 },
+  // The table itself, its rows and their gaps, in the one layer under them.
+  layer: { flex: 1, gap: 8 },
   // Landscape: two narrow rails of chrome with the table between them.
-  rootLand: { flexDirection: 'row', paddingVertical: 6, gap: LAND_GAP },
-  rail: { gap: 6, alignItems: 'center' },
+  layerLand: { flexDirection: 'row', gap: LAND_GAP },
+  informationScroll: { flex: 1, minHeight: 0 },
+  portraitInformation: { flexGrow: 1, gap: 8 },
+  centreInformation: { flexGrow: 1, gap: 6 },
+  actionScroll: { flexGrow: 0, flexShrink: 0 },
+  railScroll: { flexGrow: 0, flexShrink: 0 },
+  rail: { flexGrow: 1, gap: 6, alignItems: 'center' },
   railRight: { justifyContent: 'flex-end' },
   // The right rail's free gap, and the emote box's home: stretched, because the
   // rail centres its children, and clipping, for the frame before onLayout.
@@ -3420,19 +3547,20 @@ const styles = StyleSheet.create({
   coinsRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   coins: { color: theme.accent, fontFamily: font.bold, fontSize: 14 },
 
-  status: { color: theme.accent, fontSize: 12, textAlign: 'center' },
+  status: { color: theme.accent, fontSize: 12, fontFamily: font.regular, textAlign: 'center' },
   statusError: { color: theme.dangerInk },
 
-  scoreRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  scoreRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 4, justifyContent: 'space-between', alignItems: 'baseline' },
+  runningScore: { flexShrink: 1, maxWidth: '100%' },
   scoreCol: { flexDirection: 'column', gap: 4, alignItems: 'center', alignSelf: 'stretch' },
   centreText: { textAlign: 'center' },
   scoreText: {},
-  scoreLabel: { color: theme.textDim, fontSize: 13 },
+  scoreLabel: { color: theme.textDim, fontSize: 13, fontFamily: font.regular },
   scoreValue: { color: theme.text, fontSize: 20, fontFamily: font.bold },
-  subDim: { color: theme.textDim, fontSize: 12 },
-  seriesLine: { color: theme.textDim, fontSize: 13, textAlign: 'center' },
+  subDim: { color: theme.textDim, fontSize: 12, fontFamily: font.regular },
+  seriesLine: { color: theme.textDim, fontSize: 13, fontFamily: font.regular, textAlign: 'center' },
   doubleLine: { color: theme.accent, ...type.sub, fontFamily: font.bold, textAlign: 'center' },
-  pillRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', maxWidth: '100%' },
   // The Pauza button: a compact square beside the leave button.
   pauseButton: {
     width: 36,
@@ -3446,8 +3574,10 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   pauseButtonSlim: { width: 30, height: 30 },
-  // "Ready, waiting for the others", where the next-deal button was.
-  nextReady: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 2, minHeight: 44 },
+  // "Ready, waiting for the others", where the next-deal button was: its own
+  // width, growing into what its line leaves. flex: 1's zero basis squeezed
+  // "Čekamo ostale" into the ~80 dp the review and leave buttons left it.
+  nextReady: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 2, minHeight: 44 },
   nextReadyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   nextReadyText: { color: theme.accent, fontSize: 14, fontFamily: font.medium },
   // The series between the pills: small, so a 320 dp strip keeps its one line.
@@ -3467,6 +3597,8 @@ const styles = StyleSheet.create({
   pillCol: { flexDirection: 'column', gap: 4, alignSelf: 'stretch' },
   teamPill: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    maxWidth: '100%',
     alignItems: 'center',
     gap: 6,
     borderWidth: 1,
@@ -3474,8 +3606,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
-  pillLabel: { color: theme.textDim, fontSize: 12, fontFamily: font.medium },
-  pillValue: { fontSize: 17, fontFamily: font.bold, fontVariant: ['tabular-nums'] },
+  pillLabel: { color: theme.textDim, fontSize: 12, fontFamily: font.medium, maxWidth: '100%' },
+  pillValue: { fontSize: 17, fontFamily: font.bold, fontVariant: ['tabular-nums'], maxWidth: '100%' },
   dealCount: { color: theme.accent, fontSize: 13, fontFamily: font.bold, fontVariant: ['tabular-nums'] },
   dealCountDim: { color: theme.textDim, fontSize: 13, fontFamily: font.bold, fontVariant: ['tabular-nums'] },
 
@@ -3547,7 +3679,7 @@ const styles = StyleSheet.create({
   // In the rail it is a row in the flow, the width of the rail.
   plaqueRail: { alignSelf: 'stretch', paddingHorizontal: 6, paddingVertical: 3 },
   plaqueMult: { color: theme.cardFace, fontSize: 12, fontFamily: font.bold },
-  plaqueCaller: { color: ink.mid, fontSize: 11 },
+  plaqueCaller: { color: ink.mid, fontSize: 11, fontFamily: font.regular },
 
   slot: { position: 'absolute', width: 46, height: 67 },
   slotGhost: {
@@ -3613,17 +3745,15 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.25)',
     borderRadius: 999,
   },
-  // In the rail the chips are what gives when the height runs out: they
-  // shrink and clip, and the leave button below them stays reachable.
+  // The rail scrolls when it fills; a call's final rank must stay readable.
   callsCol: {
     flexDirection: 'column',
     flexWrap: 'nowrap',
     alignSelf: 'stretch',
-    flexShrink: 1,
-    minHeight: 0,
-    overflow: 'hidden',
+    flexShrink: 0,
   },
   callChip: {
+    maxWidth: '100%',
     backgroundColor: 'rgba(0,0,0,0.28)',
     borderRadius: radius.pill,
     paddingHorizontal: 10,
@@ -3635,7 +3765,8 @@ const styles = StyleSheet.create({
   callChipTextLand: { ...type.caption },
   callChipLand: { paddingHorizontal: 8, alignSelf: 'stretch' },
   // Portrait's short column: metrics' SHORT_CHROME is these numbers.
-  rootShort: { paddingVertical: 4, gap: 4 },
+  rootShort: { paddingVertical: 4 },
+  layerShort: { gap: 4 },
   profileBarSlim: { paddingVertical: 2 },
   leaveSlim: { paddingVertical: 4 },
   teamPillSlim: { paddingVertical: 1 },
@@ -3655,7 +3786,7 @@ const styles = StyleSheet.create({
   promptInlineText: { flexShrink: 1 },
   handNestle: { marginBottom: -SELF_NESTLE },
   // The arrange hint in the faces' own 34 dp, with its Done beside it.
-  arrangeSlot: { height: 34, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
+  arrangeSlot: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   arrangeSlotText: { flex: 1, color: theme.accent, ...type.caption },
   bidShort: { paddingHorizontal: 10 },
 
@@ -3672,7 +3803,7 @@ const styles = StyleSheet.create({
   promptText: { color: theme.accent, fontFamily: font.bold, fontSize: 13 },
   // The zvanja prompt measures 58 on a phone; a shorter reserve still moved the hand.
   promptsReserve: { minHeight: 58, justifyContent: 'flex-end', gap: 8 },
-  promptHint: { color: theme.textDim, fontSize: 12 },
+  promptHint: { color: theme.textDim, fontSize: 12, fontFamily: font.regular },
   // The coach's row: two lines of 16, the row's padding and border, and 2
   // for the bold "Savjet:" sharing the first line (it stood a line 1 taller),
   // said or not, so it never changes height between turns.
@@ -3696,9 +3827,9 @@ const styles = StyleSheet.create({
   // Sideways the felt is wide and short: one wide line, low on the table.
   coachFloatLandBox: { position: 'absolute', left: 0, right: 0, bottom: 2, alignItems: 'center' },
   coachFloatLand: { maxWidth: 520, paddingVertical: 5 },
-  coachFloatLandText: { color: theme.text, fontSize: 12, lineHeight: 16 },
+  coachFloatLandText: { color: theme.text, fontSize: 12, lineHeight: 16, fontFamily: font.regular },
   coachFloatTitle: { color: theme.accent, fontFamily: font.bold, fontSize: 13 },
-  coachFloatText: { color: theme.text, fontSize: 13, lineHeight: 18 },
+  coachFloatText: { color: theme.text, fontSize: 13, lineHeight: 18, fontFamily: font.regular },
   // The wrong card, said on the sheet under the band.
   wrongCardBox: {
     marginTop: 8,
@@ -3709,7 +3840,7 @@ const styles = StyleSheet.create({
     backgroundColor: surface.well,
     gap: 3,
   },
-  wrongCardText: { color: theme.text, fontSize: 13, lineHeight: 18 },
+  wrongCardText: { color: theme.text, fontSize: 13, lineHeight: 18, fontFamily: font.regular },
 
   handArea: { justifyContent: 'flex-end' },
   // Landscape: the fan, and my puck beside it on the faces' side.
@@ -3718,8 +3849,8 @@ const styles = StyleSheet.create({
   // Portrait: my puck centred under the fan.
   selfRow: { alignItems: 'center' },
   // The profile strip, and the leave button in the top corner beside it.
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  topRowGrow: { flex: 1, minWidth: 0 },
+  topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  topRowGrow: { flexGrow: 1, flexBasis: 140, minWidth: 0 },
   fan: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -3776,7 +3907,7 @@ const styles = StyleSheet.create({
   voiceBarWide: { flexDirection: 'row', alignItems: 'center', paddingRight: space.lg, gap: space.md },
   voiceBarWideVoice: { flex: 1, minWidth: 0 },
   voiceBarText: { color: ink.hi, fontFamily: font.bold, fontSize: 14 },
-  voiceBarHint: { color: theme.textDim, fontSize: 13 },
+  voiceBarHint: { color: theme.textDim, fontSize: 13, fontFamily: font.regular },
   actionsCol: { gap: 6, alignItems: 'stretch', alignSelf: 'stretch' },
   railToggles: { flexDirection: 'row', gap: RAIL_GAP, alignItems: 'center' },
 
@@ -3881,6 +4012,9 @@ const styles = StyleSheet.create({
   },
   sheetLevelText: { color: theme.accent, ...type.sub, fontFamily: font.bold },
   sheetFoot: { gap: space.sm, alignItems: 'center', marginTop: space.sm },
-  resultButtons: { flexDirection: 'row', gap: 10, justifyContent: 'center', marginTop: space.sm },
+  // A deal's three answers (next with its countdown, "Pregled ruke", leave)
+  // are wider than a 360 dp sheet in Croatian and Serbian: they wrap to a
+  // second line instead of running off both edges. (`gap` spaces the lines.)
+  resultButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: space.sm },
   resultButtonsPinned: { marginTop: 0, alignItems: 'center' },
 });

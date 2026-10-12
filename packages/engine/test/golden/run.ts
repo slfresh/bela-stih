@@ -20,7 +20,7 @@ import { Table, type TableEvent } from '@belot/table';
  * Seeds are fixed and small: a corpus is worth nothing if it changes by itself.
  */
 
-export const GOLDEN_VERSION = 2;
+export const GOLDEN_VERSION = 3;
 
 /** Every event kind the table can emit; the corpus must reach each one. */
 export const EVENT_KINDS: TableEvent['kind'][] = [
@@ -78,7 +78,9 @@ export const SCENARIOS: Scenario[] = [
   // The house-rule knobs, so a change in a dormant path is seen too.
   { name: 'knobs-kontra-tiecancel-1001', seed: 2001, config: { allowKontra: true, declarationTieCancels: true, matchTarget: 1001 }, policy: 'random' },
   { name: 'knobs-french-701', seed: 2002, config: { forcedOvertrumpOverPartner: false, contractTieSucceeds: true, keepBelaOnFailedContract: false, matchTarget: 701 }, policy: 'random' },
-  // The remaining knobs: automatic zvanja and bela, kontra over everything and sweeping, a free dealer, other bonuses.
+  // The remaining knobs. Seed 2003 reaches automatic zvanja, kontra and rekontra over everything (the zvanja
+  // too), a made kontra taking the whole table, and no last-trick bonus. It never reaches automatic bela, a
+  // free dealer's redeal or a valat: bela.test.ts, state.test.ts and scoring.test.ts pin those.
   { name: 'knobs-auto-scope-701', seed: 2003, config: { declarationMode: 'auto', belaMode: 'auto', allowKontra: true, kontraScope: 'all', kontraSuccessSweeps: true, dealerMustCall: false, lastTrickBonus: 0, valatBonus: 100, matchTarget: 701 }, policy: 'random' },
   // Seed 4017 was searched for: under the tie-cancel house rule, a deal where both
   // pairs announce equal best zvanja and nobody scores them. The test asserts it stays one.
@@ -115,13 +117,22 @@ export interface ScenarioReport {
   coverage: Coverage;
   /** One per scored deal, in order: the hash of everything recorded for it. */
   dealHashes: string[];
+  /**
+   * One per scored deal: the hash of the actions, the events and the result
+   * only - not the views. The RULES: a change here is a rules change. A view
+   * that grows (a new field) moves dealHashes and leaves these alone.
+   */
+  playHashes: string[];
   hash: string;
+  playHash: string;
 }
 
 export interface GoldenReport {
   version: number;
   scenarios: ScenarioReport[];
   hash: string;
+  /** Over the play hashes only: the rules' own fingerprint. */
+  playHash: string;
 }
 
 // --- determinism helpers ---------------------------------------------------
@@ -181,6 +192,7 @@ export function runScenario(sc: Scenario): ScenarioReport {
   const events: Record<string, number> = {};
   const coverage: Coverage = { pad: 0, valat: 0, muss: 0, bela: 0, contest: 0, cancelled: 0, renons: 0, kontra: 0, announced: 0, renonsZvanja: 0, zvanjaPaid: 0 };
   const dealHashes: string[] = [];
+  const playHashes: string[] = [];
   let steps = 0;
 
   const count = (es: TableEvent[]) => {
@@ -211,7 +223,8 @@ export function runScenario(sc: Scenario): ScenarioReport {
       // wrong (the first three cards): the hit, the miss and the skip all recorded.
       if (action.type === 'DECLARE_ANNOUNCE' && !action.cards) {
         const seat = action.seat;
-        const hand = table.view(seat).hand;
+        // The engine's hand, not the view's: the order a seat is shown its cards in is not the rules.
+        const hand = table.state.hands[seat]!.slice();
         const held = detectDeclarations(hand, seat);
         const wrong = held.length === 0 || rng() < 1 / 3;
         action = { type: 'DECLARE_ANNOUNCE', seat, cards: wrong ? hand.slice(0, 3) : held[Math.floor(rng() * held.length)]!.cards };
@@ -220,9 +233,8 @@ export function runScenario(sc: Scenario): ScenarioReport {
       // which the zvanja round asks each seat in turn (legal is DECLARE_* then).
       if (sc.policy === 'renons' && !renonsDone && table.phase === 'PLAY' && legal.some((x) => x.type === 'PLAY_CARD')) {
         const seat = table.actor() as Seat;
-        const view = table.view(seat);
         const legalIds = new Set(legal.filter((x) => x.type === 'PLAY_CARD').map((x) => cardId((x as { card: PublicView['hand'][number] }).card)));
-        const illegal = view.hand.find((c) => !legalIds.has(cardId(c)));
+        const illegal = table.state.hands[seat]!.find((c) => !legalIds.has(cardId(c)));
         if (illegal) {
           action = { type: 'PLAY_CARD', seat, card: illegal };
           renonsDone = true;
@@ -262,11 +274,15 @@ export function runScenario(sc: Scenario): ScenarioReport {
     }
     if (doubled) coverage.kontra++;
     dealHashes.push(hash64(canon(deal)));
+    playHashes.push(hash64(canon({ start: deal.start, steps: deal.steps.map((st) => ({ a: st.a, e: st.e })), result: deal.result })));
 
     if (table.phase === 'MATCH_OVER') {
       const tail = table.drainEvents();
       count(tail);
-      if (tail.length) dealHashes.push(hash64(canon({ tail })));
+      if (tail.length) {
+        dealHashes.push(hash64(canon({ tail })));
+        playHashes.push(hash64(canon({ tail })));
+      }
       if (sc.rematch && matches === 0) {
         matches++;
         table.newMatch({ seed: sc.seed + 1 });
@@ -286,11 +302,18 @@ export function runScenario(sc: Scenario): ScenarioReport {
     events,
     coverage,
     dealHashes,
+    playHashes,
     hash: hash64(dealHashes.join('|')),
+    playHash: hash64(playHashes.join('|')),
   };
 }
 
 export function runGolden(only?: string[]): GoldenReport {
   const scenarios = SCENARIOS.filter((s) => !only || only.includes(s.name)).map(runScenario);
-  return { version: GOLDEN_VERSION, scenarios, hash: hash64(scenarios.map((s) => s.hash).join('|')) };
+  return {
+    version: GOLDEN_VERSION,
+    scenarios,
+    hash: hash64(scenarios.map((s) => s.hash).join('|')),
+    playHash: hash64(scenarios.map((s) => s.playHash).join('|')),
+  };
 }

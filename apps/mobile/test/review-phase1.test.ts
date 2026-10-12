@@ -47,7 +47,7 @@ describe('table codes friends can read out', () => {
 
 describe('bots online look like bots offline', () => {
   it('wear a character and its name, in the player-s language', () => {
-    expect(botIdentity(new Lang('hr'), 3)).toEqual({ name: 'Kapetan', avatar: 'kapetan' });
+    expect(botIdentity(new Lang('hr'), 3)).toEqual({ name: 'Baka', avatar: 'baka' });
     expect(botIdentity(new Lang('sr-Cyrl'), 1).name).toBe('Брка');
     expect(botIdentity(new Lang('en'), 2).name).toBe('Auntie');
     expect(BOT_AVATARS).toHaveLength(4);
@@ -133,7 +133,7 @@ describe('zvanja in normal play', () => {
 describe('joining by code and being away', () => {
   it('the code box sits under the two ways in, capitals by default', () => {
     const h = src('src/HomeScreen.tsx');
-    const tiles = h.indexOf('<View style={styles.modeRow}>');
+    const tiles = h.indexOf('<View style={[styles.modeRow, stacked && styles.modeColumn]}>');
     const join = h.indexOf('<Panel label={ui.joinByCode}>');
     const daily = h.indexOf('<Panel label={ui.daily}>');
     expect(tiles).toBeGreaterThan(-1);
@@ -151,7 +151,7 @@ describe('joining by code and being away', () => {
     // Any word from a waited-for player means back, in case "back" was lost -
     // except the app's own Settings switch, which is not the player at the table.
     expect(room).toMatch(
-      /if \(packet\.type !== 'away' && packet\.type !== 'hears' && packet\.type !== 'heard' && this\.waiting\.has\(seat\) && this\.occupants\[seat\]!\.connected\)/,
+      /if \(packet\.type !== 'away' && packet\.type !== 'hears' && packet\.type !== 'voiceIn' && packet\.type !== 'heard' && this\.waiting\.has\(seat\) && this\.occupants\[seat\]!\.connected\)/,
     );
   });
 });

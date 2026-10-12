@@ -97,4 +97,17 @@ describe('settings from an older app', () => {
     expect((await load({ ...v13, arrangeTips: 2, difficulty: 'easy', doubleWin: true })).settings.doubleWin).toBe(true);
     expect((await load({ ...v13, arrangeTips: 2, difficulty: 'easy', doubleWin: 'yes' })).settings.doubleWin).toBe(false);
   });
+
+  it('keeps 1.6.0 preferences when upgrading and saving the new game options', async () => {
+    const previous = {
+      ...v13, arrangeTips: 2, difficulty: 'learn', handSort: 'manual',
+      tempo: 'slow', hapticStrength: 'soft', bigCards: true,
+      voiceMode: 'tap', voiceVolume: 0.35,
+    };
+    const { settings } = await load(previous);
+    expect(settings).toMatchObject({ ...previous, botLevel: 'medium', doubleWin: false });
+    const { saveSettings, loadSettings } = await import('../src/storage');
+    saveSettings({ ...settings, botLevel: 'hard', doubleWin: true });
+    expect(loadSettings()).toMatchObject({ ...previous, botLevel: 'hard', doubleWin: true });
+  });
 });

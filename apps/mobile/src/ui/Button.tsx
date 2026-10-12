@@ -20,14 +20,17 @@ export function Button({
   style,
   icon,
   accessibilityLabel,
+  testID,
   disabled = false,
 }: {
   label: string;
   onPress: () => void;
   /** What a screen reader says when the visible label is abbreviated (the rail's suit buttons). */
   accessibilityLabel?: string;
+  /** For the device flows (apps/mobile/maestro). */
+  testID?: string;
   tone?: 'plain' | 'strong' | 'bela';
-  /** Landscape rail size: caption type, tighter padding, a label wraps at most once. */
+  /** Landscape rail size: caption type and tighter padding; labels can wrap. */
   compact?: boolean;
   /**
    * The click. Every button makes it, and makes it itself, so no caller wraps
@@ -51,6 +54,7 @@ export function Button({
       sound={sound}
       pressSound={sound === null ? null : 'press'}
       accessibilityLabel={accessibilityLabel ?? label}
+      testID={testID}
       accessibilityRole="button"
       accessibilityState={disabled ? { disabled: true } : undefined}
       disabled={disabled}
@@ -59,7 +63,6 @@ export function Button({
       {icon}
       <Text
         style={[styles.text, tone === 'bela' && !disabled && styles.textBela, compact && styles.textCompact, disabled && styles.disabled]}
-        numberOfLines={compact ? 2 : undefined}
       >
         {label}
       </Text>
@@ -69,6 +72,8 @@ export function Button({
 
 const styles = StyleSheet.create({
   btn: {
+    maxWidth: '100%',
+    flexShrink: 1,
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: radius.pill,
@@ -83,8 +88,8 @@ const styles = StyleSheet.create({
   compact: { paddingHorizontal: 8, paddingVertical: 7 },
   disabled: { opacity: 0.45 },
   withIcon: { flexDirection: 'row', gap: 6 },
-  text: { color: theme.text, fontSize: 14, fontFamily: font.medium },
+  text: { color: theme.text, fontSize: 14, fontFamily: font.medium, flexShrink: 1, maxWidth: '100%', textAlign: 'center' },
   // Cream on gold is 1.9:1; the deck's ink on gold is 6.7:1.
   textBela: { color: garb.ink },
-  textCompact: { fontSize: 11, textAlign: 'center' },
+  textCompact: { fontSize: 11, fontFamily: font.medium, textAlign: 'center' },
 });

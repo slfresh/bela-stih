@@ -1,4 +1,4 @@
-import { cardWidthForHeight, fanHeight, fitHand } from './geometry';
+import { cardWidthForHeight, fanHeight, fitHand, DEFAULT_REVEAL } from './geometry';
 
 /**
  * Every dimension the table draws, derived from the window it actually has.
@@ -8,8 +8,8 @@ import { cardWidthForHeight, fanHeight, fitHand } from './geometry';
  * entirely. One memoised object keyed on the window keeps the layout honest at
  * both extremes without scattering `useWindowDimensions` through the tree.
  *
- * This file is the pure half: a function of the usable box alone, so the
- * invariants can be tested without a window. `useTableMetrics` supplies the box.
+ * This file is the pure half: a function of the usable box and text scale,
+ * so the invariants can be tested without a window. `useTableMetrics` supplies both.
  */
 
 export interface TableMetrics {
@@ -17,6 +17,8 @@ export interface TableMetrics {
   /** Usable box, insets already subtracted. */
   width: number;
   height: number;
+  /** System text scale; layout must budget for text independently of cards. */
+  fontScale: number;
   /** 1 at the 390x844 reference; the scarce axis decides it. */
   scale: number;
   /** Space the hand fan may occupy. */
@@ -27,6 +29,8 @@ export interface TableMetrics {
   handMinHeight: number;
   /** Widest card the hand may use; landscape trades size for a visible felt. */
   handCardMax: number;
+  /** How far each card of the fan advances past the last, as a fraction of a width (geometry.fitHand). */
+  handReveal: number;
   /** Floor for the table area, so the felt never collapses to nothing. */
   feltMinHeight: number;
   /**
@@ -128,6 +132,29 @@ export function giftPickerLayout(w: number, h: number, land: boolean, count = 15
   const gridMax = scroll ? Math.max(cell + P.CAPTION, gridH - (panelH - room)) : gridH;
   return { cols, rows, cell, panelW, panelH, gridH, gridMax, scroll };
 }
+
+/** The picker's panel around its body: padding, border, the header and the gap under it. */
+export const GIFT_PICKER_CHROME = 2 * GIFT_PICKER.PAD + 2 + GIFT_PICKER.HEADER + GIFT_PICKER.GAP;
+
+/**
+ * The player view's rows at their least: a button and its note for each
+ * action (hide, block, mute, report), then the report's fallback address.
+ */
+export function playerViewHeight(actions: number): number {
+  const P = GIFT_PICKER;
+  return actions * (P.SEND + P.GAP + P.NOTE + P.GAP) + P.NOTE;
+}
+
+/**
+ * The most the player view may take in a backdrop `h` tall (the safe box,
+ * insets already off), 12 dp kept above and below the panel. All four
+ * actions make a 432 dp panel, and a phone held sideways has 336: the rows
+ * scroll under the header rather than push the title and the close button
+ * off the top of the screen and the fallback address off the bottom.
+ */
+export function playerViewMax(h: number): number {
+  return Math.max(GIFT_PICKER.SEND, h - 24 - GIFT_PICKER_CHROME);
+}
 /** Landscape's gap between each rail and the centre column (styles.rootLand). */
 export const LAND_GAP = 6;
 
@@ -208,7 +235,25 @@ export const FAN_REST_SHORT = SELF_NESTLE + 8;
  */
 export const SHORT_CHROME = 8 + 30 + 32 + 24 + 46 + 34 + 42 + 8 * 4;
 
-export function computeTableMetrics(usableW: number, usableH: number): TableMetrics {
+/**
+ * "Velike karte" (1.6.0): the hand's cards about 15% wider than the phone's
+ * default, where the width allows it. Module state like the deck style: read
+ * during render by whoever computes the metrics; App sets it from Settings.
+ */
+let bigCards = false;
+export function setBigCards(on: boolean): void {
+  bigCards = on;
+}
+export const BIG_CARDS_FACTOR = 1.15;
+/** With big cards the fan overlaps more: a phone's fan is bound by its width, not by the cap. */
+export const BIG_CARDS_REVEAL = 0.52;
+
+export function computeTableMetrics(usableW: number, usableH: number, opts: { bigCards?: boolean; fontScale?: number } = {}): TableMetrics {
+  const big = opts.bigCards ?? bigCards;
+  const fontScale = Number.isFinite(opts.fontScale) && opts.fontScale! > 0 ? opts.fontScale! : 1;
+  // An estimate for choosing the compact layout, not a text-size cap. Actual
+  // wrapping is handled by the scrolling information area and action tray.
+  const textRoom = Math.ceil(Math.max(0, fontScale - 1) * 160);
   const landscape = usableW >= usableH;
   // Portrait is width-bound and landscape is height-bound: scale by whichever
   // axis is actually scarce, or a tall thin phone gets giant cards.
@@ -219,12 +264,18 @@ export function computeTableMetrics(usableW: number, usableH: number): TableMetr
   // In landscape the rails take the sides, so the hand gets the middle —
   // never narrower than the emote box's two faces abreast, which 96 x scale
   // would clip on a window under about 299 dp tall.
-  const railW = landscape ? Math.max(LAND_TRAY_W, Math.round(96 * scale)) : 0;
   const puck = Math.round((landscape ? 44 : 54) * scale);
   // My own puck: centred under the fan in portrait, so the fan has the whole
   // width; beside the fan in landscape, where height is the scarce thing, so
   // the fan gives up that much width there (it is capped well short of it).
   const selfPuck = Math.round(puck * 0.85);
+  const baseRail = Math.max(LAND_TRAY_W, Math.round(96 * scale));
+  // Grow the text rails when possible, without taking the hand's minimum
+  // width. On narrower windows their labels wrap inside the scrolling rail.
+  const railRoom = (usableW - 24 - LAND_GAP * 2 - 240 - selfPuck - PUCK_NAME_ROOM - SELF_PUCK_GAP) / 2;
+  const railW = landscape
+    ? Math.max(baseRail, Math.min(Math.round(baseRail * Math.min(Math.max(1, fontScale), 1.6)), Math.floor(railRoom)))
+    : 0;
   // Landscape's centre column is the width less the root's padding, both
   // rails and the two gaps beside them; my puck's box (its disc plus the
   // room for its name) and the row's gap come off that.
@@ -237,28 +288,55 @@ export function computeTableMetrics(usableW: number, usableH: number): TableMetr
 
   // Landscape has width to burn and no height, so the hand takes a fixed
   // slice of the screen instead of the biggest card that fits across it.
-  const handCardMax = landscape
-    ? clamp(Math.floor(cardWidthForHeight(usableH * 0.34, 8)), 40, 76)
+  const grow = big ? BIG_CARDS_FACTOR : 1;
+  let handCardMax = landscape
+    ? clamp(Math.floor(cardWidthForHeight(usableH * 0.34, 8) * grow), 40, Math.round(76 * grow))
     : // Portrait: grow with the screen rather than staying at phone size. 76
       // is the handset figure and `scale` is already 1 there, so phones are
       // unchanged; a roomier window simply gets roomier cards.
-      Math.round(76 * scale);
-  const fit = fitHand(handWidth, 8, handCardMax);
+      Math.round(76 * scale * grow);
+  let handReveal = big ? BIG_CARDS_REVEAL : DEFAULT_REVEAL;
+  // Portrait's budget: the fixed rows, a fan this tall, and my puck's row (the
+  // ring around the disc; no name is drawn there) - in the full column, and in
+  // the short one, which is built tighter (SHORT_CHROME) and tucks my puck
+  // into the fan's arc.
+  const portraitFixedFor = (fanH: number) => PORTRAIT_CHROME + textRoom + fanH + selfPuck + 10;
+  const shortFixedFor = (fanH: number) => SHORT_CHROME + textRoom + fanH + selfPuck + 10 - SELF_NESTLE;
+  if (big && !landscape) {
+    // "Velike karte" grows the fan only as far as the column pays for it.
+    // Grown unchecked it turned the 360x723 Samsung into a short column, and
+    // pushed a 320 dp phone's bottom row off the screen. So the phone keeps
+    // the column its default fan gets, a short column keeps the old baize
+    // (FELT_FLOOR_SHORT), and where not even the default cap fits the default
+    // fan stays: a lower cap would shrink a hand of a few cards.
+    const plainCap = Math.round(76 * scale);
+    const plainH = Math.ceil(fanHeight(fitHand(handWidth, 8, plainCap).cardW, 8));
+    const left = usableH - portraitFixedFor(plainH);
+    const spare =
+      left >= FELT_FLOOR_MIN
+        ? left - FELT_FLOOR_MIN
+        : Math.max(0, usableH - shortFixedFor(plainH) - FELT_FLOOR_SHORT);
+    const roomW = Math.floor(cardWidthForHeight(plainH + spare, 8));
+    if (roomW < plainCap) {
+      handCardMax = plainCap;
+      handReveal = DEFAULT_REVEAL;
+    } else handCardMax = Math.min(handCardMax, roomW);
+  }
+  const fit = fitHand(handWidth, 8, handCardMax, handReveal);
   const handMinHeight = Math.ceil(fanHeight(fit.cardW, 8));
 
-  // Portrait's budget: the fixed rows, the fan, and my puck's row (the ring
-  // around the disc; no name is drawn there). The reserve is kept only if the
-  // felt keeps its whole floor with it; without it, the floor gives before
-  // the actions row is pushed off the bottom of a short phone.
-  const portraitFixed = PORTRAIT_CHROME + handMinHeight + selfPuck + 10;
+  // The reserve is kept only if the felt keeps its whole floor with it;
+  // without it, the floor gives before the actions row is pushed off the
+  // bottom of a short phone.
+  const portraitFixed = portraitFixedFor(handMinHeight);
   const promptReserve = !landscape && usableH - portraitFixed >= FELT_FLOOR;
   const shortColumn = !landscape && usableH - portraitFixed < FELT_FLOOR_MIN;
-  // The short column is built tighter (SHORT_CHROME). Its floor leaves the old
-  // baize where the phone can pay for it, and gives, down to the soft floor,
-  // rather than push an answer off a 320x548 screen.
-  const shortFixed = SHORT_CHROME + handMinHeight + selfPuck + 10 - SELF_NESTLE;
+  // The short column's floor leaves the old baize where the phone can pay for
+  // it, and gives, down to the soft floor, rather than push an answer off a
+  // 320x548 screen.
+  const shortFixed = shortFixedFor(handMinHeight);
   const feltMinHeight = landscape
-    ? 0
+    ? (fontScale > 1 ? FELT_FLOOR_SOFT : 0)
     : shortColumn
       ? clamp(usableH - shortFixed, FELT_FLOOR_SOFT, FELT_FLOOR_SHORT)
       : clamp(usableH - portraitFixed, FELT_FLOOR_MIN, FELT_FLOOR);
@@ -267,14 +345,15 @@ export function computeTableMetrics(usableW: number, usableH: number): TableMetr
     orientation: landscape ? 'landscape' : 'portrait',
     width: usableW,
     height: usableH,
+    fontScale,
     scale,
     handWidth,
     railW,
     handCardMax,
+    handReveal,
     handMinHeight,
-    // Portrait: a generous floor where the column can pay for it, less where
-    // it cannot. Sideways it must be zero: the felt is the only flexible row,
-    // so any floor it cannot meet is paid for by pushing the hand off.
+    // Large text gets a scrollable information area, so a landscape prompt
+    // can grow without collapsing the felt or pushing the hand off screen.
     feltMinHeight,
     // Portrait: the table may take about half the height and no more. Beyond
     // that it is just empty baize, and the cards are what people read.
@@ -282,7 +361,7 @@ export function computeTableMetrics(usableW: number, usableH: number): TableMetr
     // the felt was offered the whole height, which is exactly the budget the
     // fan is also drawn from.
     feltMaxHeight: landscape
-      ? Math.max(0, usableH - handMinHeight - FELT_HAND_GAP)
+      ? Math.max(feltMinHeight, usableH - handMinHeight - FELT_HAND_GAP)
       : shortColumn
         ? // A short column has no baize to spare: the felt takes every dp, so a
           // row that comes or goes above the fan is always the felt's to pay.

@@ -25,11 +25,11 @@ export function shellWidth(width: number, height: number): number {
  * subtracted, fed to `computeTableMetrics`. See that file for what comes out.
  */
 export function useTableMetrics(): TableMetrics {
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
   const usableW = Math.max(240, shellWidth(width, height) - insets.left - insets.right);
   const usableH = Math.max(240, height - insets.top - insets.bottom);
 
-  return useMemo(() => computeTableMetrics(usableW, usableH), [usableW, usableH]);
+  return useMemo(() => computeTableMetrics(usableW, usableH, { fontScale }), [usableW, usableH, fontScale]);
 }

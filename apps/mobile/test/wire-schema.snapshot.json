@@ -49,13 +49,21 @@
      "type": "\"voice\"",
      "ms": "number",
      "mime": "string",
-     "data": "Uint8Array<ArrayBufferLike>"
+     "data": "Uint8Array<ArrayBufferLike>",
+     "loudness?": "number | undefined"
     }
    },
    {
     "kind": "object",
     "props": {
      "type": "\"hears\"",
+     "on": "boolean"
+    }
+   },
+   {
+    "kind": "object",
+    "props": {
+     "type": "\"voiceIn\"",
      "on": "boolean"
     }
    },
@@ -157,12 +165,14 @@
    "botLevel?": "BotLevel | undefined",
    "hold?": "HoldInfo | undefined",
    "nextMsLeft?": "number | undefined",
-   "nextVotes?": "Seat[] | undefined"
+   "nextVotes?": "Seat[] | undefined",
+   "voiceOptIn?": "true | undefined"
   }
  },
  "apps/server/src/protocol.ts:SeatInfo": {
   "kind": "object",
   "props": {
+   "installId?": "string | undefined",
    "seat": "0 | 1 | 2 | 3",
    "name": "string",
    "avatar": "string",
@@ -181,6 +191,7 @@
    "ms": "number",
    "mime": "string",
    "data?": "Uint8Array<ArrayBufferLike> | undefined",
+   "loudness?": "number | undefined",
    "to?": "Seat[] | undefined",
    "noReceipt?": "Seat[] | undefined"
   }
@@ -227,12 +238,23 @@
    "appVersion?": "string | undefined"
   }
  },
+ "apps/server/src/protocol.ts:JoinIdentity": {
+  "kind": "object",
+  "props": {
+   "installId?": "string | undefined",
+   "blocked?": "string[] | undefined"
+  }
+ },
  "apps/server/src/protocol.ts:HoldInfo": {
   "kind": "object",
   "props": {
    "paused?": "{ by: Seat; msLeft: number; } | undefined",
    "waiting": "{ seat: Seat; msLeft: number; }[]"
   }
+ },
+ "apps/server/src/protocol.ts:PlayMode": {
+  "kind": "other",
+  "text": "\"learn\" | \"easy\" | \"hard\""
  },
  "packages/table/src/index.ts:TableEvent": {
   "kind": "union",
@@ -386,6 +408,7 @@
    "canAnnounceBela": "boolean",
    "belaAnnouncedBy": "Seat | null",
    "dealProgress": "DealProgress | null",
+   "history?": "DealHistory | undefined",
    "legalActions": "Action[]"
   }
  },
@@ -497,6 +520,28 @@
   "props": {
    "seat": "0 | 1 | 2 | 3",
    "card": "Card"
+  }
+ },
+ "packages/shared-types/src/index.ts:TrickRecord": {
+  "kind": "object",
+  "props": {
+   "leader": "0 | 1 | 2 | 3",
+   "winner": "0 | 1 | 2 | 3",
+   "plays": "TrickPlay[]"
+  }
+ },
+ "packages/shared-types/src/index.ts:BidRecord": {
+  "kind": "object",
+  "props": {
+   "seat": "0 | 1 | 2 | 3",
+   "suit": "Suit | null"
+  }
+ },
+ "packages/shared-types/src/index.ts:DealHistory": {
+  "kind": "object",
+  "props": {
+   "bids": "BidRecord[]",
+   "tricks": "TrickRecord[]"
   }
  },
  "packages/shared-types/src/index.ts:DealProgress": {

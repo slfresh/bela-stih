@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { room } from './cosmetics';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Lang } from '@belot/i18n';
 import {
@@ -78,6 +78,8 @@ export function HomeScreen({
   onOpenStats: () => void;
 }) {
   const ui = lang.s.ui;
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = fontScale > 1.3 || width < 340;
   const [code, setCode] = useState('');
   const anchors = useMemo(() => new AnchorMap(), []);
   const fxBus = useMemo(() => new FxBus(), []);
@@ -143,10 +145,10 @@ export function HomeScreen({
             automaticallyAdjustKeyboardInsets
           >
             {/* identity header */}
-            <View style={styles.headerRow}>
+            <View style={[styles.headerRow, stacked && styles.headerWrap]}>
               <PressScale
                 onPress={onOpenProfile}
-                style={[styles.identity, styles.identityFlex]}
+                style={[styles.identity, styles.identityFlex, stacked && styles.identityFull]}
                 hitSlop={6}
                 scaleTo={0.98}
               >
@@ -169,7 +171,7 @@ export function HomeScreen({
                   </View>
                 </Anchor>
               </PressScale>
-              <PressScale onPress={onOpenSettings} hitSlop={6} accessibilityLabel={ui.settings} style={styles.gear}>
+              <PressScale onPress={onOpenSettings} hitSlop={6} accessibilityLabel={ui.settings} testID="home-settings" style={styles.gear}>
                 <Gear size={22} />
               </PressScale>
             </View>
@@ -187,24 +189,29 @@ export function HomeScreen({
               label={ui.play}
               room={room()}
               onPress={() => go({ mode: 'quick' })}
+              testID="home-play"
             />
             {/* The big word never said it goes online, to strangers: the two
                 tiles under it say what they are, and now so does it. */}
             <Text style={[styles.hint, styles.heroSub]}>{ui.playOnlineSub}</Text>
 
             {/* the two other ways in */}
-            <View style={styles.modeRow}>
+            <View style={[styles.modeRow, stacked && styles.modeColumn]}>
               <ModeTile
                 icon={<Robot size={22} colour={ink.hi} />}
                 title={ui.playBots}
                 sub={ui.modeBotsSub}
                 onPress={() => go({ mode: 'offline' })}
+                testID="home-offline"
+                stacked={stacked}
               />
               <ModeTile
                 icon={<Crown size={22} />}
                 title={ui.privateTable}
                 sub={ui.modePrivateSub}
                 onPress={() => go({ mode: 'create' })}
+                testID="home-create"
+                stacked={stacked}
               />
             </View>
 
@@ -226,6 +233,7 @@ export function HomeScreen({
                   label={ui.enter}
                   tone={code.trim() ? 'strong' : 'plain'}
                   onPress={() => code.trim() && go({ mode: 'join', code: code.trim() })}
+                  testID="home-join"
                 />
               </View>
             </Panel>
@@ -331,23 +339,25 @@ function ModeTile({
   title,
   sub,
   onPress,
+  testID,
+  stacked = false,
 }: {
   icon: React.ReactNode;
   title: string;
   sub: string;
   onPress: () => void;
+  testID?: string;
+  stacked?: boolean;
 }) {
   return (
-    <PressScale onPress={onPress} style={styles.tile} scaleTo={0.98}>
+    <PressScale onPress={onPress} style={[styles.tile, stacked && styles.tileStacked]} scaleTo={0.98} testID={testID}>
       <View style={styles.tileIcon}>{icon}</View>
       <View style={styles.tileText}>
-        {/* Two lines each: side by side on a 360 dp phone the tile's text
-            column is ~90 dp, and "Igraj protiv botova" was clipped to
-            "Igraj proti…" on the first screen of the app. */}
-        <Text style={styles.tileTitle} numberOfLines={2}>
+        {/* Large text gets the full row and as many lines as it needs. */}
+        <Text style={styles.tileTitle} numberOfLines={stacked ? undefined : 2}>
           {title}
         </Text>
-        <Text style={styles.tileSub} numberOfLines={2}>
+        <Text style={styles.tileSub} numberOfLines={stacked ? undefined : 2}>
           {sub}
         </Text>
       </View>
@@ -361,6 +371,8 @@ const styles = StyleSheet.create({
   scroll: { padding: space.xl, gap: space.lg, paddingBottom: 40 },
 
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm + 2 },
+  headerWrap: { flexWrap: 'wrap' },
+  identityFull: { flex: 0, width: '100%' },
   // The name gets the room the row actually has: it was being squeezed into its
   // own text width and truncated to two letters while half the row sat empty.
   identityFlex: { flex: 1, minWidth: 0 },
@@ -387,6 +399,8 @@ const styles = StyleSheet.create({
 
   // Both tiles take the taller one's height, so the row stays a pair.
   modeRow: { flexDirection: 'row', gap: space.sm + 2, alignItems: 'stretch' },
+  modeColumn: { flexDirection: 'column' },
+  tileStacked: { flex: 0, alignSelf: 'stretch' },
   tile: {
     flex: 1,
     // A column, not a row: side by side on a 360 dp phone a row left the

@@ -1,7 +1,10 @@
 import { isPlayMode, type PlayMode } from './playMode';
 import { isBotLevel, type BotLevel } from '@belot/bots';
 import { Platform } from 'react-native';
-import { emptyProfile, ensureQuests, isoDay, type PlayerProfile } from '@belot/progression';
+import { emptyProfile, ensureQuests, isoDay, migrateProfile, type PlayerProfile } from '@belot/progression';
+import { ensureInstallId, hexOf, readBlocked, readConduct, writeBlocked, writeConduct, type BlockedPlayer } from './identity';
+import type { Tempo } from './anim/director';
+import type { HapticStrength } from './haptics';
 import { localeFor } from './locale';
 import type { MatchRecord } from './net/history';
 
@@ -110,6 +113,14 @@ export interface Settings {
    * back), or tapped to start and tapped again to send.
    */
   voiceMode: VoiceMode;
+  /** The director's pace (anim/director.ts): the beats stretch or tighten together. */
+  tempo: Tempo;
+  /** "Jačina vibracije": every impact one notch lighter (notifications and selection ticks as designed), or all as designed. */
+  hapticStrength: HapticStrength;
+  /** "Velike karte": a bigger fan and the plain deck, for eyes that want it. */
+  bigCards: boolean;
+  /** "Glas": the clips' own level, 0-1, one of VOLUME_OPTIONS. */
+  voiceVolume: number;
 }
 
 export type VoiceMode = 'hold' | 'tap';
@@ -130,6 +141,10 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   voice: true,
   voiceMode: 'hold',
+  tempo: 'normal',
+  hapticStrength: 'full',
+  bigCards: false,
+  voiceVolume: 0.7,
 };
 
 function read<T>(key: string, fallback: T): T {
@@ -152,9 +167,16 @@ function write(key: string, value: unknown): void {
   }
 }
 
-/** The stored profile, with today's quests already rolled in. */
+/** The stored profile, whatever app wrote it (migrateProfile), with today's quests already rolled in. */
 export function loadProfile(today = isoDay(new Date())): PlayerProfile {
-  return ensureQuests(read(KEY.profile, emptyProfile()), today);
+  let raw: unknown = null;
+  try {
+    const json = store.getString(KEY.profile);
+    raw = json ? JSON.parse(json) : null;
+  } catch {
+    raw = null;
+  }
+  return ensureQuests(migrateProfile(raw), today);
 }
 
 export function saveProfile(profile: PlayerProfile): void {
@@ -207,11 +229,18 @@ export function loadSettings(): Settings {
   if (s.doubleWin !== true) s = { ...s, doubleWin: false };
   // A bot strength no app writes (or none at all) plays the middle one.
   if (!isBotLevel(s.botLevel)) s = { ...s, botLevel: 'medium' };
+  if (s.tempo !== 'slow' && s.tempo !== 'normal' && s.tempo !== 'fast') s = { ...s, tempo: 'normal' };
+  if (s.hapticStrength !== 'soft' && s.hapticStrength !== 'full') s = { ...s, hapticStrength: 'full' };
+  if (typeof s.bigCards !== 'boolean') s = { ...s, bigCards: false };
   // A volume saved by a build with other steps snaps to the nearest chip, or
   // Settings would light none.
   const volume = (VOLUME_OPTIONS as readonly number[]).reduce((best, v) =>
     Math.abs(v - s.volume) < Math.abs(best - s.volume) ? v : best,
   );
+  const voiceVolume = (VOLUME_OPTIONS as readonly number[]).reduce((best, v) =>
+    Math.abs(v - s.voiceVolume) < Math.abs(best - s.voiceVolume) ? v : best,
+  );
+  s = voiceVolume === s.voiceVolume ? s : { ...s, voiceVolume };
   return volume === s.volume ? s : { ...s, volume };
 }
 
@@ -271,4 +300,57 @@ export function resetProfile(): PlayerProfile {
   const fresh = ensureQuests(emptyProfile(), isoDay(new Date()));
   saveProfile(fresh);
   return fresh;
+}
+
+// --- identity (identity.ts): this installation, whom it blocks, the conduct sheet ---
+
+/** Raw access for the few modules with their own small records (remoteConfig.ts). */
+export function kvGet(key: string): string | undefined {
+  try {
+    return store.getString(key);
+  } catch {
+    return undefined;
+  }
+}
+
+export function kvSet(key: string, value: string): void {
+  try {
+    store.set(key, value);
+  } catch {
+    // forgotten on the next launch, nothing worse
+  }
+}
+
+/** 16 random bytes from the platform (expo-crypto: SecureRandom on Android, crypto.getRandomValues on the web). */
+function randomHex16(): string {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- native on the phone, loaded when first needed
+  const Crypto = require('expo-crypto') as typeof import('expo-crypto');
+  return hexOf(Crypto.getRandomBytes(16));
+}
+
+/** This installation's ID: made on the first call that needs it, then kept. */
+export function installId(): string {
+  return ensureInstallId(store, randomHex16);
+}
+
+export function loadBlocked(): BlockedPlayer[] {
+  return readBlocked(store);
+}
+
+export function saveBlocked(list: readonly BlockedPlayer[]): void {
+  writeBlocked(store, list);
+}
+
+// Accepted in this session, whatever the store did with it. A browser with DOM
+// storage off keeps no write at all, so "Razumijem" was forgotten at once: the
+// sheet came back at every press of the mic, and nothing was ever recorded.
+let conductThisSession = false;
+
+export function conductAccepted(): boolean {
+  return conductThisSession || readConduct(store);
+}
+
+export function acceptConduct(): void {
+  conductThisSession = true;
+  writeConduct(store);
 }

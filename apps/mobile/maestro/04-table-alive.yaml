@@ -1,0 +1,10 @@
+appId: com.slfresh.belastih
+name: The table is still standing, after the device script has turned the phone twenty times
+# (No slash in this name: Maestro writes a report file named after it.)
+---
+- extendedWaitUntil:
+    visible:
+      id: "leave"
+    timeout: 10000
+- assertVisible:
+    id: "card-.*"

@@ -37,6 +37,8 @@ export type Fx =
       fromWidth?: number;
       /** Reduce-motion: appear at the destination instead of flying. */
       fade?: boolean;
+      /** Degrees the card was turned where it set off (its tilt in the fan); it straightens in flight. */
+      tilt?: number;
     }
   | {
       kind: 'deal';
@@ -158,4 +160,5 @@ export const metaId = {
   /** The width the hand lays its fan out in, and the card-width cap it uses. */
   handWidth: 'handWidth',
   handCardMax: 'handCardMax',
+  handReveal: 'handReveal',
 } as const;
