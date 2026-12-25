@@ -253,7 +253,7 @@ export function talkWords(talk: TableTalk): ReactNode {
   if (mic?.phase === 'recording') return <TakeClock startedAt={mic.startedAt} style={styles.words} />;
   if (micWords === null) return null;
   return (
-    <Text style={styles.words} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+    <Text style={[styles.words, styles.wordsSmall]} numberOfLines={2} maxFontSizeMultiplier={1.15}>
       {micWords}
     </Text>
   );
@@ -329,4 +329,6 @@ const styles = StyleSheet.create({
   note: { flex: 1, minWidth: 0, ...type.caption, color: ink.mid },
   round: { width: ROUND, height: ROUND, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, borderWidth: 1, borderColor: stroke.hair, backgroundColor: surface.chip },
   words: { ...type.sub, color: ink.hi, fontFamily: font.bold, textAlign: 'center' },
+  // Two small lines in the strip's height: where to allow the microphone does not fit on one.
+  wordsSmall: { ...type.caption, fontFamily: font.bold },
 });

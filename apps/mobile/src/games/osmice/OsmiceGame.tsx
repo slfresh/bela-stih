@@ -10,7 +10,7 @@ import { applyGameMatchOutcome, applyRoundOutcome, isoDay, type Award } from '@b
 import { useLocalSession } from '../useLocalSession';
 import { OsmiceCard, OSMICE_INK } from './OsmiceCard';
 import { Avatar } from '../../avatars';
-import { SeatBubble, SeatFace } from '../SeatTalk';
+import { SeatBubble, SeatFace, useGiftSaid } from '../SeatTalk';
 import { tablePeople, type Person } from '../casino/people';
 import { othersAfter, type SessionSource } from '../source';
 import { Button } from '../../ui/Button';
@@ -740,7 +740,8 @@ function RoundScores({
         const said = won ? `+${last!.points}` : last ? t.leftInHand(left) : '';
         return (
           <View key={seat} style={styles.scoreRow} accessible accessibilityLabel={`${people[seat]!.name}, ${said}, ${t.totalColumn}: ${t.points(scores[seat]!)}`}>
-            <Avatar id={people[seat]!.avatar} size={22} />
+            {/* The tiles are under this sheet: what is said between rounds shows here. */}
+            <SeatFace seat={seat} id={people[seat]!.avatar} size={22} />
             <Text style={[styles.scoreName, seat === me && styles.scoreMe, won && styles.scoreWinner]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {people[seat]!.name}
             </Text>
@@ -755,6 +756,7 @@ function RoundScores({
               ) : null}
             </View>
             <Text style={[styles.scoreValue, num]} maxFontSizeMultiplier={1.3}>{scores[seat]}</Text>
+            <SeatBubble seat={seat} mine />
           </View>
         );
       })}
@@ -805,7 +807,8 @@ function OpponentTile({
   reduced: boolean;
   t: Lang['osmice'];
 }) {
-  const label = `${person.name}, ${t.cardsLeft(cards)}, ${t.points(score)}`;
+  const gift = useGiftSaid()(seat);
+  const label = `${person.name}, ${t.cardsLeft(cards)}, ${t.points(score)}${gift ? `, ${gift}` : ''}`;
   const big = tileW !== undefined;
   const count = (
     <View style={styles.oppRow}>

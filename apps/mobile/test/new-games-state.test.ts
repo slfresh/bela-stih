@@ -108,7 +108,7 @@ vi.mock('../src/ui/ConfirmDialog', () => ({ ConfirmDialog: 'ConfirmDialog' }));
 vi.mock('../src/ui/icons', () => ({ Coin: 'Coin', Star: 'Star' }));
 vi.mock('../src/ui/webBack', () => ({ useLeaveWarning: (active: boolean) => void world.warn.push(active) }));
 vi.mock('../src/games/TableBanner', () => ({ TableBanner: 'TableBanner' }));
-vi.mock('../src/games/SeatTalk', () => ({ SeatFace: 'SeatFace', SeatBubble: 'SeatBubble' }));
+vi.mock('../src/games/SeatTalk', () => ({ SeatFace: 'SeatFace', SeatBubble: 'SeatBubble', useGiftSaid: () => () => null, useTalkingSeat: () => null }));
 vi.mock('../src/games/osmice/OsmiceCard', () => ({ OsmiceCard: 'OsmiceCard', OSMICE_INK: {} }));
 vi.mock('../src/avatars', () => ({ Avatar: 'Avatar' }));
 vi.mock('../src/audio', () => ({ playSfx: () => {}, setMicDuck: () => {} }));
@@ -526,7 +526,7 @@ describe('emotes, gifts and voice at an online table', () => {
   const talk = (over: { hidden?: string[]; muted?: string[]; net?: object } = {}) =>
     rt.render(() =>
       useTableTalk({
-        net: { players: Array.from({ length: 9 }, (_, i) => person(i)), mySeat: 0, seatCount: 9, voiceOn: true, voiceOptIn: false, say: (t: string, p: unknown) => void said.push([t, p]), ...over.net } as never,
+        net: { players: Array.from({ length: 9 }, (_, i) => person(i)), mySeat: 0, seatCount: 9, voiceOn: true, voiceOptIn: false, say: (t: string, p: unknown) => said.push([t, p]) > 0, ...over.net } as never,
         sink,
         lang: new Lang('en'),
         settings: { locale: 'en', voice: true, voiceMode: 'hold' } as never,
@@ -582,6 +582,16 @@ describe('emotes, gifts and voice at an online table', () => {
     expect(coins()).toBe(980);
   });
 
+  it('is neither sent nor owed when the room has gone from under a finished table', () => {
+    const gone = { net: { say: () => false } };
+    expect(talk(gone).sendGift!('kava', 3)).toBe(false);
+    expect(talk(gone).sendEmote!('bravo')).toBe(false);
+    rt.unmount();
+    expect(coins()).toBe(1000);
+    // And nobody is made to wait for it.
+    expect(talk().sendGift!('kava', 3)).toBe(true);
+  });
+
   it('shows what is said over its seat for a moment, and nothing of a hidden player', () => {
     talk();
     sink.current!.emote({ seat: 8, id: 'bravo' });
@@ -597,6 +607,26 @@ describe('emotes, gifts and voice at an online table', () => {
     expect(world.said.length).toBe(before);
     // Shown again, their gift is back.
     expect(talk().says.seats[2]!.gift).toBe('kava');
+  });
+
+  it('keeps a hidden player hidden after they leave, and a friend\'s gift under theirs', () => {
+    talk({ hidden: ['id8'] });
+    sink.current!.gift({ from: 3, to: [0], id: 'kava' });
+    talk({ hidden: ['id8'] });
+    sink.current!.gift({ from: 8, to: [0], id: 'burek' });
+    expect(talk({ hidden: ['id8'] }).says.seats[0]!.gift).toBe('kava');
+    talk();
+    sink.current!.emote({ seat: 8, id: 'bravo' });
+    // Hidden, then gone: the chair has another name on it, the wave is still theirs.
+    const gone = { players: Array.from({ length: 9 }, (_, i) => person(i, i === 8 ? { installId: undefined, name: 'Igrač 9', connected: false } : {})) };
+    expect(talk({ hidden: ['id8'], net: gone }).says.seats[8]!.bubble).toBeNull();
+  });
+
+  it('says what became of a clip for a moment, not for as long as it waits', () => {
+    talk();
+    expect(talk().micWords).toBeNull();
+    const src = readFileSync(join(__dirname, '../src/games/useTableTalk.ts'), 'utf8');
+    expect(src).toMatch(/setTimeout\(\(\) => setWordsUp\(null\), WORDS_MS\)/);
   });
 
   it('plays a clip from anybody but the hidden and the muted', () => {

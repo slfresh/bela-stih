@@ -38,22 +38,44 @@ const Talk = createContext<TableSays | null>(null);
 export const SeatTalkProvider = Talk.Provider;
 
 /** A player's face at a table, with what an online table adds to it. */
-export function SeatFace({ seat, id, size }: { seat: number; id: string; size: number }) {
+export function SeatFace({ seat, id, size, dim = false }: { seat: number; id: string; size: number; /** Out of the hand: the face fades, what it says does not. */ dim?: boolean }) {
   const talk = useContext(Talk);
-  if (!talk) return <Avatar id={id} size={size} />;
+  const face = dim ? (
+    <View style={styles.dim}>
+      <Avatar id={id} size={size} />
+    </View>
+  ) : (
+    <Avatar id={id} size={size} />
+  );
+  if (!talk) return face;
   const says = talk.seats[seat];
   const badge = Math.max(13, Math.round(size * 0.55));
   return (
     <View style={{ width: size, height: size }}>
-      <Avatar id={id} size={size} />
+      {face}
       {says?.speaking ? <Animated.View pointerEvents="none" style={[styles.ring, { borderRadius: size }, talk.reduced ? null : pulse]} /> : null}
       {says?.gift ? (
-        <View pointerEvents="none" style={[styles.badge, { right: -badge * 0.45 }]}>
+        <View pointerEvents="none" style={[styles.badge, { right: -badge * 0.45 }]} accessible accessibilityLabel={talk.lang.s.ui.giftName(says.gift)}>
           <GiftArt id={says.gift} size={badge} disc />
         </View>
       ) : null}
     </View>
   );
+}
+
+/** For a tile read out as one line: the name of the gift a seat wears, or null. */
+export function useGiftSaid(): (seat: number) => string | null {
+  const talk = useContext(Talk);
+  return (seat) => {
+    const gift = talk?.seats[seat]?.gift;
+    return talk && gift ? talk.lang.s.ui.giftName(gift) : null;
+  };
+}
+
+/** Whoever says something right now (the first of them), for a table whose tiles can be off the screen's edge. */
+export function useTalkingSeat(): number | null {
+  const seat = useContext(Talk)?.seats.findIndex((s) => s.speaking || s.bubble !== null) ?? -1;
+  return seat < 0 ? null : seat;
 }
 
 /**
@@ -92,6 +114,7 @@ const pulse: CSSAnimationProperties = {
 };
 
 const styles = StyleSheet.create({
+  dim: { opacity: 0.45 },
   ring: { position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderWidth: 2, borderColor: theme.okInk },
   badge: { position: 'absolute', bottom: -3 },
   over: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center', zIndex: 2 },

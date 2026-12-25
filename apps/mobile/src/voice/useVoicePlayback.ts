@@ -95,9 +95,12 @@ export function useVoicePlayback(
     if (!enabled) {
       queue.current = [];
       current.current?.stop();
-    } else if (current.current && blockedRef.current(current.current.from)) {
-      current.current.stop();
+      return;
     }
+    // What they said and nobody has heard yet goes too, now: once they have
+    // left, their seat no longer says whose clip it was.
+    queue.current = queue.current.filter((c) => !blockedRef.current(c.from));
+    if (current.current && blockedRef.current(current.current.from)) current.current.stop();
   }, [enabled, blockedKey]);
   useEffect(
     () => () => {

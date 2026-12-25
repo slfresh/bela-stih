@@ -79,6 +79,8 @@ export function giftTargets(players: readonly Receiver[], me: number | null, to:
 export interface Worn {
   id: GiftId;
   by: string | null;
+  /** What the seat wore when a hidden player's gift came: that stays to be seen. */
+  under?: Worn;
 }
 
 /**
@@ -99,5 +101,6 @@ export function wornAfter(record: readonly { seat: number; gift?: string }[], wo
 
 /** What to draw on a seat: nothing from a player hidden on this device, and their gift again once they are shown. */
 export function shownGift(worn: Worn | undefined, hidden: readonly string[]): GiftId | null {
-  return worn && (worn.by === null || !hidden.includes(worn.by)) ? worn.id : null;
+  if (!worn) return null;
+  return worn.by === null || !hidden.includes(worn.by) ? worn.id : shownGift(worn.under, hidden);
 }

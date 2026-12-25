@@ -36,7 +36,8 @@ import { clearBackGuard, setBackGuard } from '../ui/backGuard';
 import { Flag, Robot } from '../ui/icons';
 import { room as roomStyle } from '../cosmetics';
 import { loadProfile, saveProfile, type Settings } from '../storage';
-import { ink, num, radius, space, stroke, surface, type } from '../theme';
+import { ink, num, radius, space, stroke, surface, theme, type } from '../theme';
+import { useRemoteConfig } from '../remoteConfig';
 
 /**
  * A game beyond Bela at a table online: connect (quick play, a new private
@@ -48,6 +49,9 @@ import { ink, num, radius, space, stroke, surface, type } from '../theme';
  * play-chip balance like any table; a balance that cannot cover it does not
  * connect at all.
  */
+
+/** How long taps are held back after a sheet closes by itself. */
+const SHIELD_MS = 400;
 
 const ROOMS: Record<OtherGame, string> = {
   osmice: 'osmice',
@@ -316,6 +320,7 @@ function Connected({
   // Emotes, gifts and voice messages. Here rather than at the table, so a clip
   // sent while the others wait in the lobby is heard too, and a take outlives
   // the strip its button stands in.
+  const voiceOffered = useRemoteConfig().voice;
   const talk = useTableTalk({ net, sink, lang, settings, reduced, atTable, hidden, muted, nameOf });
   const questions = <VoiceQuestions lang={lang} talk={talk} ground={roomStyle().page} reduced={reduced} />;
 
@@ -325,14 +330,48 @@ function Connected({
   const sheetOpen = sheet !== null && net.status !== 'failed' && !cannotSit;
   // Saying something: only at the table, and not while it stands still.
   const [talkOpen, setTalkOpen] = useState(false);
-  const talkUp = talkOpen && atTable && !net.reconnecting && net.hold === null;
+  // My move: the sheet is never in the way of it (as Bela's gift picker), and
+  // a tap meant for the sheet does not land on a card or a button under it.
+  const [shield, setShield] = useState(false);
+  const talkOpenRef = useRef(talkOpen);
+  talkOpenRef.current = talkOpen;
+  useEffect(() => {
+    if (!net.myTurn || !talkOpenRef.current) return;
+    setTalkOpen(false);
+    setShield(true);
+    const id = setTimeout(() => setShield(false), SHIELD_MS);
+    return () => {
+      clearTimeout(id);
+      setShield(false);
+    };
+  }, [net.myTurn]);
+  // The hold panel covers the microphone's button at every table; a casino
+  // table's own sheets do too (CasinoScreen says when).
+  const { endTake } = talk;
+  useEffect(() => {
+    if (net.hold !== null) endTake();
+  }, [net.hold !== null, endTake]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Forced down by a hold or a dropped line, it does not come back up by itself.
+  const talkFits = atTable && !net.reconnecting && net.hold === null;
+  useEffect(() => {
+    if (!talkFits) setTalkOpen(false);
+  }, [talkFits]);
+  const talkUp = talkOpen && talkFits;
+  const asking = talk.askOptIn || talk.conductAsk;
+  const { answerOptIn, answerConduct, conductAsk } = talk;
   // Back (the browser's; on Android a sheet is a window of its own) closes
   // the sheet first. After every commit, because there is one slot and the
   // table under the sheet takes it again whenever its own guard changes; it
   // takes it back as the sheet closes, on the fresh `leave` that render hands it.
   useEffect(() => {
-    if (!sheetOpen && !talkUp) return;
+    if (!sheetOpen && !talkUp && !asking) return;
     const guard = () => {
+      if (asking) {
+        // As the question's own Back does: no.
+        if (conductAsk) answerConduct(false);
+        else answerOptIn(false);
+        return true;
+      }
       setSheet(null);
       setTalkOpen(false);
       return true;
@@ -464,6 +503,25 @@ function Connected({
                   );
                 })}
               </View>
+              {how.kind !== 'quick' && voiceOffered ? (
+                // A table of friends is its host's to keep quiet; the others see which it is.
+                <View style={styles.voiceRule} accessibilityRole="radiogroup" accessibilityLabel={ui.voiceRule}>
+                  <Text style={styles.label}>{ui.voiceRule}</Text>
+                  {[true, false].map((on) => (
+                    <PressScale
+                      key={String(on)}
+                      disabled={!net.isHost}
+                      onPress={() => net.setVoice(on)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: net.voiceOn === on, disabled: !net.isHost }}
+                      testID={on ? 'voice-on' : 'voice-off'}
+                      style={[styles.voiceChip, net.voiceOn === on && styles.voiceChipOn]}
+                    >
+                      <Text style={styles.voiceText}>{on ? ui.voiceOn : ui.voiceOff}</Text>
+                    </PressScale>
+                  ))}
+                </View>
+              ) : null}
               {net.reconnecting ? reconnectingLine : net.isHost ? <Button label={ui.startWithBots} testID="start-bots" tone="strong" onPress={net.start} /> : null}
             </>
           )}
@@ -488,11 +546,8 @@ function Connected({
   // In the strip under the table's header: my clock, the next round, the
   // rematch votes, and at its end the way to hide, block or report somebody
   // (the tables draw names, not buttons).
-  const banner = (
-    <View style={styles.strip}>
-      <View style={styles.stripLine}>
-        <OnlineBanner net={net} lang={lang} nameOf={nameOf} words={talkWords(talk)} />
-      </View>
+  const buttons = (
+    <>
       <TalkButtons lang={lang} talk={talk} mode={settings.voiceMode} onOpen={() => setTalkOpen(true)} />
       {strangers.length > 0 ? (
         <PressScale
@@ -506,6 +561,14 @@ function Connected({
           <Flag size={14} colour={ink.mid} />
         </PressScale>
       ) : null}
+    </>
+  );
+  const banner = (
+    <View style={styles.strip}>
+      <View style={styles.stripLine}>
+        <OnlineBanner net={net} lang={lang} nameOf={nameOf} words={talkWords(talk)} />
+      </View>
+      {buttons}
     </View>
   );
 
@@ -525,6 +588,7 @@ function Connected({
     <>
       {playerSheet}
       {questions}
+      {shield ? <View style={StyleSheet.absoluteFill} onStartShouldSetResponder={() => true} /> : null}
       {talkUp ? (
         <TalkSheet lang={lang} talk={talk} players={net.players} me={mySeat} nameOf={nameOf} ground={roomStyle().page} reduced={reduced} onClose={() => setTalkOpen(false)} />
       ) : null}
@@ -546,11 +610,18 @@ function Connected({
   if (!CASINO) return null;
   const { CasinoScreen, HoldemTable, BlackjackTable, BaccaratTable } = CASINO;
   const title = gameName(lang, game);
+  // Out of chips, the others play on and are still heard: muting and reporting them stay in reach.
+  const tools = (
+    <View style={styles.tools}>
+      {talkWords(talk)}
+      {buttons}
+    </View>
+  );
   return (
     <View style={styles.fill}>
       <SeatTalkProvider value={talk.says}>
         <TableBannerProvider value={banner}>
-          <CasinoScreen settings={settings} tableStack={CASINO_STACK[game]} minimum={CASINO_STACK[game]} title={title} onExit={leave} online overlay={overlay} closedByServer={net.closedByServer}>
+          <CasinoScreen settings={settings} tableStack={CASINO_STACK[game]} minimum={CASINO_STACK[game]} title={title} onExit={leave} online overlay={overlay} closedByServer={net.closedByServer} onCovered={endTake} tools={tools}>
             {(p) =>
               game === 'holdem' ? (
                 <HoldemTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof HOLDEM>()} />
@@ -620,5 +691,10 @@ const styles = StyleSheet.create({
   chairName: { ...type.caption, color: ink.hi },
   strip: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: space.sm },
   stripLine: { flex: 1, minWidth: 0, alignItems: 'center' },
+  tools: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  voiceRule: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: space.sm, marginBottom: space.md },
+  voiceChip: { minHeight: 36, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: stroke.hair, backgroundColor: surface.chip },
+  voiceChipOn: { borderColor: theme.accent },
+  voiceText: { ...type.sub, color: ink.hi },
   flag: { padding: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: stroke.hair, backgroundColor: surface.chip },
 });

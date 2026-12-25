@@ -77,6 +77,8 @@ export function CasinoScreen({
   online = false,
   overlay = null,
   closedByServer,
+  onCovered,
+  tools = null,
   children,
 }: {
   settings: Settings;
@@ -96,6 +98,10 @@ export function CasinoScreen({
   overlay?: ((askLeave: () => void) => ReactNode) | null;
   /** Whether the server itself has closed this table mid-match (see NetSession). */
   closedByServer?: { readonly current: boolean };
+  /** The strip, with the microphone in it, has gone under a sheet, the hold panel or the leave question. */
+  onCovered?: () => void;
+  /** The strip's own buttons again, for the cash-out sheet that covers them: the table may play on without me. */
+  tools?: ReactNode;
   children: (p: TableProps) => ReactNode;
 }) {
   // The screen stays on at a table, as at Bela's; not on the web (see OfflineGame).
@@ -196,6 +202,11 @@ export function CasinoScreen({
     return () => clearBackGuard(guard);
   }, [leave, confirmLeave]);
 
+  const covered = finished !== null || overlay !== null || confirmLeave;
+  useEffect(() => {
+    if (covered) onCovered?.();
+  }, [covered, onCovered]);
+
   if (!seat) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: ground.page }]}>
@@ -240,6 +251,7 @@ export function CasinoScreen({
               <Text style={[styles.result, num, net > 0 ? styles.win : net < 0 ? styles.lose : null]} maxFontSizeMultiplier={1.3}>{net > 0 ? c.won(net) : net < 0 ? c.lost(-net) : c.even}</Text>
             </View>
             <Text style={[styles.note, num]} maxFontSizeMultiplier={1.3}>{c.balance(chipBalance(loadProfile()))}</Text>
+            {tools}
             <View style={styles.buttons}>
               <Button maxFontSizeMultiplier={1.3} label={lang.games.back} testID="back" onPress={onExit} />
               {online ? null : <Button maxFontSizeMultiplier={1.3} label={c.playAgain} testID="play-again" tone="strong" onPress={() => setTable((t) => t + 1)} />}

@@ -163,6 +163,23 @@ async function main(): Promise<void> {
   console.log(`[smoke-osmice] lobby walk: ${lobbyViews.length} seats visited, every view withheld`);
   host.removeAllListeners();
 
+  // The host of a table of friends may keep voice off it; a guest may not, and switching it back works.
+  let heard: GameRoomMessage | null = null;
+  host.onMessage(MSG.room, (msg: GameRoomMessage) => void (heard = msg));
+  const voiceIs = async (by: Room, on: boolean, want: boolean, why: string) => {
+    by.send('rules', { voice: on });
+    await new Promise((r) => setTimeout(r, 300));
+    if (heard === null || (heard.voice === true) !== want) problems.push(`${why}: voice is ${JSON.stringify(heard?.voice)}`);
+  };
+  await voiceIs(host, false, false, 'the host switched voice off');
+  const guest = await clients[1]!.joinById(host.roomId, { name: 'Guest', proto: 1, games: GAMES });
+  guest.onMessage('*', () => {});
+  await voiceIs(guest, true, false, 'a guest tried to switch voice on');
+  await guest.leave(true);
+  await voiceIs(host, true, true, 'the host switched voice on again');
+  console.log('[smoke-osmice] voice: the host switches it for the table, a guest cannot');
+  host.removeAllListeners();
+
   // Every game's codes come from one pool, so a code reaches any table: the
   // room must turn away an app that cannot play its game, before it sits.
   const belaApp = await refusal(() => clients[1]!.joinById(host.roomId, { name: 'Bela', gifts: true, voice: false, receipts: true, proto: 1 }));

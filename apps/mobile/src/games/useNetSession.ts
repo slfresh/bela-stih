@@ -133,8 +133,10 @@ export interface NetSession<D extends AnyGame> extends Omit<LocalSession<D>, 'vi
   /** Voice messages are on here, and (at a public table) wait for this player's yes. */
   voiceOn: boolean;
   voiceOptIn: boolean;
-  /** An emote, a gift, a clip: what useTableTalk sends. Nothing while the line is down. */
-  say(type: string, payload: unknown): void;
+  /** Host of a private table, before the start: voice messages on or off for everyone at it. */
+  setVoice(on: boolean): void;
+  /** An emote, a gift, a clip: what useTableTalk sends. False when there is no room to send it to. */
+  say(type: string, payload: unknown): boolean;
   error: string | null;
 }
 
@@ -376,7 +378,12 @@ export function useNetSession<D extends AnyGame>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const send = useCallback((type: string, payload: unknown = {}) => roomRef.current?.send(type, payload), []);
+  const send = useCallback((type: string, payload: unknown = {}): boolean => {
+    const r = roomRef.current;
+    if (!r) return false;
+    r.send(type, payload);
+    return true;
+  }, []);
   const legal = (view as { legalActions?: unknown[] } | null)?.legalActions ?? [];
   const phase = (view as { phase?: string } | null)?.phase ?? '';
   const hold = msg?.hold && (msg.hold.paused || msg.hold.waiting.length > 0) ? msg.hold : null;
@@ -435,7 +442,8 @@ export function useNetSession<D extends AnyGame>(
     voiceOn: msg?.voice === true,
     voiceOptIn: msg?.voiceOptIn === true,
     say: send,
-    start: () => send('start'),
+    start: () => void send('start'),
+    setVoice: (voice) => void send('rules', { voice }),
     playOn: () => send('playOn'),
     resume: () => send('resume'),
     rematchStart: () => send('rematchStart'),

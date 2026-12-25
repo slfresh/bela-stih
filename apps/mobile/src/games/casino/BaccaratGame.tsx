@@ -11,7 +11,7 @@ import { ChipPile, ChipRow } from './Chips';
 import { tablePeople } from './people';
 import { othersAfter } from '../source';
 import type { TableSeats } from './CasinoScreen';
-import { SeatBubble, SeatFace } from '../SeatTalk';
+import { SeatBubble, SeatFace, useTalkingSeat } from '../SeatTalk';
 import { Button } from '../../ui/Button';
 import { PressScale } from '../../ui/PressScale';
 import { playSfx } from '../../audio';
@@ -253,10 +253,19 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
         : c.waitingForBets
       : '';
 
+  // Six others are wider than a phone: the one who says something comes into view.
+  const strip = useRef<ScrollView>(null);
+  const tileX = useRef(new Map<number, number>());
+  const talking = useTalkingSeat();
+  useEffect(() => {
+    const x = talking === null ? undefined : tileX.current.get(talking);
+    if (x !== undefined) strip.current?.scrollTo({ x: Math.max(0, x - 100), animated: !reduced });
+  }, [talking, reduced]);
+
   const seatsStrip = (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.seats}>
+    <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.seats}>
       {others.map((seat) => (
-        <View key={seat} style={[styles.seat, compact && styles.seatCompact, v.ready[seat] && styles.seatReady]}>
+        <View key={seat} onLayout={(e) => tileX.current.set(seat, e.nativeEvent.layout.x)} style={[styles.seat, compact && styles.seatCompact, v.ready[seat] && styles.seatReady]}>
           <SeatFace seat={seat} id={people[seat]!.avatar} size={compact ? 22 : 28} />
           <Text style={styles.seatName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {people[seat]!.name}

@@ -12,7 +12,7 @@ import { tablePeople } from './people';
 import { holdemRiding } from './riding';
 import { othersAfter } from '../source';
 import type { TableSeats } from './CasinoScreen';
-import { SeatBubble, SeatFace } from '../SeatTalk';
+import { SeatBubble, SeatFace, useGiftSaid } from '../SeatTalk';
 import { Button } from '../../ui/Button';
 import { playSfx } from '../../audio';
 import { loadProfile, saveProfile, type Settings } from '../../storage';
@@ -274,6 +274,7 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
   // Said with the board, so a second turn in a row is new words, not the same line left standing.
   const turnSaid = turnLine === null ? undefined : [turnLine, ...v.board.map((card) => lang.casino.card(card.rank, card.suit))].join(', ');
 
+  const giftSaid = useGiftSaid();
   /** A seat's tile in one breath for a screen reader: who, their chips and bet, where they stand, what they showed. */
   const seatSaid = (seat: number): string => {
     const p = v.players[seat]!;
@@ -287,6 +288,7 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
       p.status === 'folded' ? t.folded : !handOver && p.status === 'allIn' ? t.allIn : null,
       ...(shown ? [...shown.hole.map((x) => c.card(x.rank, x.suit)), t.category[shown.category]] : []),
       n > 0 ? c.won(n) : n < 0 ? c.lost(-n) : null,
+      giftSaid(seat),
     ]
       .filter((x) => x !== null)
       .join(', ');
@@ -325,8 +327,10 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
     const shown = shownOf(seat);
     // Cards shown down stay on show even when they lost the seat its last chip.
     const cards = shown ? shown.hole : p.status === 'out' || p.status === 'folded' ? [] : p.hole.length > 0 ? p.hole : [null, null];
+    // Out of the hand, everything on the tile fades but what its player says: the bubble, the ring, the gift.
+    const out = p.status === 'folded' || (p.status === 'out' && !shown);
+    const faded = out ? styles.dim : null;
     return (
-      // The bubble beside the tile, not in it: a folded player's tile is dimmed, what they say is not.
       <View key={seat} style={{ width: tileW }}>
         <View
           accessible
@@ -336,7 +340,6 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
             { width: tileW },
             v.toAct === seat && styles.onTurn,
             netOf(seat) > 0 && styles.won,
-            (p.status === 'folded' || (p.status === 'out' && !shown)) && styles.dim,
           ]}
         >
           {compact ? (
@@ -345,10 +348,10 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
             // face, a line saved on every tile.
             <>
               <View style={styles.seatHead}>
-                <SeatFace seat={seat} id={people[seat]!.avatar} size={18} />
-                {stackOf(seat)}
+                <SeatFace seat={seat} id={people[seat]!.avatar} size={18} dim={out} />
+                <View style={faded}>{stackOf(seat)}</View>
               </View>
-              <View style={[styles.seatHead, styles.narrow]}>
+              <View style={[styles.seatHead, styles.narrow, faded]}>
                 {v.button === seat ? <Text style={styles.button} maxFontSizeMultiplier={1.3}>{t.button}</Text> : null}
                 <Text style={[styles.seatName, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                   {people[seat]!.name}
@@ -358,16 +361,16 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
           ) : (
             <>
               <View style={styles.seatHead}>
-                <SeatFace seat={seat} id={people[seat]!.avatar} size={22} />
+                <SeatFace seat={seat} id={people[seat]!.avatar} size={22} dim={out} />
                 {v.button === seat ? <Text style={styles.button} maxFontSizeMultiplier={1.3}>{t.button}</Text> : null}
               </View>
-              <Text style={styles.seatName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              <Text style={[styles.seatName, faded]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 {people[seat]!.name}
               </Text>
-              {stackOf(seat)}
+              <View style={faded}>{stackOf(seat)}</View>
             </>
           )}
-          <View style={styles.seatCards}>
+          <View style={[styles.seatCards, faded]}>
             <View style={styles.cards}>
               {cards.map((card, i) => (
                 <Card52View key={card ? card.id : i} card={card} width={seatCardW} lang={lang} />
@@ -376,7 +379,7 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
             <ChipPile amount={p.bet} size={12} />
           </View>
           {shown ? <Text style={styles.cat} maxFontSizeMultiplier={1.3}>{t.category[shown.category]}</Text> : null}
-          {status(seat)}
+          <View style={faded}>{status(seat)}</View>
         </View>
         <SeatBubble seat={seat} />
       </View>

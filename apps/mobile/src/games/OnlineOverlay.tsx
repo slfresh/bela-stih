@@ -115,7 +115,7 @@ export function OnlineBanner({ net, lang, nameOf, words = null }: { net: NetSess
       </View>
     );
   }
-  if (words) return <View style={styles.line}>{words}</View>;
+  if (words && !(net.matchOver && net.isHost)) return <View style={styles.line}>{words}</View>;
   if (net.roundOver && !net.matchOver && net.nextMsLeft !== null) {
     const voted = me !== null && net.nextVotes.includes(me);
     const out = stillOut(net.nextVotes);
@@ -137,14 +137,17 @@ export function OnlineBanner({ net, lang, nameOf, words = null }: { net: NetSess
     const out = stillOut(net.rematchVotes);
     return (
       <View style={styles.line}>
-        <Text style={styles.text} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-          {out.length > 0 ? ui.waitingForRematch(out.length) : ui.rematchAsked}
-        </Text>
+        {/* The words never take the host's button with them. */}
+        {words ?? (
+          <Text style={styles.text} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            {out.length > 0 ? ui.waitingForRematch(out.length) : ui.rematchAsked}
+          </Text>
+        )}
         {net.isHost && out.length > 0 ? <Button label={ui.startAnyway} compact onPress={net.rematchStart} /> : null}
       </View>
     );
   }
-  return null;
+  return words ? <View style={styles.line}>{words}</View> : null;
 }
 
 const styles = StyleSheet.create({

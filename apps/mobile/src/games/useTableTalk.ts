@@ -46,6 +46,8 @@ export interface TalkSink {
 
 /** How long a bubble stays over its player. */
 const BUBBLE_MS = 2600;
+/** How long the strip says what became of a clip. */
+const WORDS_MS = 3000;
 /** The room's own gap between one player's emotes (protocol.ts EMOTE_GAP_MS). */
 const EMOTE_GAP_MS = 2500;
 
@@ -89,7 +91,7 @@ export function useTableTalk({
   };
 
   // --- bubbles ---------------------------------------------------------------
-  const [bubbles, setBubbles] = useState<Record<number, { kind: 'emote' | 'gift'; id: string; n: number; from: number }>>({});
+  const [bubbles, setBubbles] = useState<Record<number, { kind: 'emote' | 'gift'; id: string; n: number; from: number; by: string | null }>>({});
   const bubbleN = useRef(0);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   useEffect(() => {
@@ -99,7 +101,9 @@ export function useTableTalk({
   /** `from`: whose doing it is, a gift's giver. */
   const pop = (seat: number, kind: 'emote' | 'gift', id: string, from: number) => {
     const n = ++bubbleN.current;
-    setBubbles((cur) => ({ ...cur, [seat]: { kind, id, n, from } }));
+    // By name too: who leaves takes their name off the seat, and is hidden still.
+    const by = keyAt(from);
+    setBubbles((cur) => ({ ...cur, [seat]: { kind, id, n, from, by } }));
     const was = timers.current.get(seat);
     if (was) clearTimeout(was);
     timers.current.set(
@@ -116,13 +120,12 @@ export function useTableTalk({
 
   // --- emotes ----------------------------------------------------------------
   const emoteReadyAt = useRef(0);
-  /** False when it is too soon after the last one: the room would drop it without a word. */
+  /** False when it is too soon after the last one (the room would drop it without a word), or the room is gone. */
   const sendEmote = useCallback(
     (id: string): boolean => {
       const now = Date.now();
-      if (now < emoteReadyAt.current) return false;
+      if (now < emoteReadyAt.current || !say('emote', { id })) return false;
       emoteReadyAt.current = now + EMOTE_GAP_MS;
-      say('emote', { id });
       return true;
     },
     [say],
@@ -140,9 +143,10 @@ export function useTableTalk({
       const n = giftTargets(players, me, to).length;
       const waiting = unpaid.current !== null && now - unpaid.current.at < GIFT_ECHO_WAIT_MS;
       if (waiting || now < giftReadyAt || n === 0 || !canAffordGift(loadProfile(), id, n)) return false;
+      // A finished table the server has closed still stands on the screen: nothing leaves it, and nothing is owed.
+      if (!say('gift', { id, to })) return false;
       unpaid.current = { id, n, at: now };
       setGiftReadyAt(now + GIFT_ECHO_WAIT_MS);
-      say('gift', { id, to });
       return true;
     },
     [players, me, giftReadyAt, say],
@@ -178,8 +182,7 @@ export function useTableTalk({
       (take: Take) => {
         // Switched off mid-take, or the line gone: it goes nowhere.
         if (!voiceHereRef.current) return;
-        say('voice', { mime: take.mime, ms: take.ms, data: take.data, loudness: take.loudness });
-        sentStarted();
+        if (say('voice', { mime: take.mime, ms: take.ms, data: take.data, loudness: take.loudness })) sentStarted();
       },
       [say, sentStarted],
     ),
@@ -204,6 +207,7 @@ export function useTableTalk({
   // Play's rule: the rules of conduct, once, before the first clip ever leaves
   // this device. The press that meets them records nothing.
   const [conductAsk, setConductAsk] = useState(false);
+  const endTake = useCallback(() => void finishTake(true), [finishTake]);
   const gatedMic = useMemo<VoiceMic>(
     () => ({
       ...mic,
@@ -218,6 +222,15 @@ export function useTableTalk({
     [mic],
   );
   const micWords = sent.status === null ? null : sendStatusText(ui, sent.status, settings.voiceMode, (s) => nameOf(s));
+  // Shown for a moment each time they change: they stand where the clock and
+  // the countdown do, and a clip may wait most of a minute for its receipt.
+  const [wordsUp, setWordsUp] = useState<string | null>(null);
+  useEffect(() => {
+    setWordsUp(micWords);
+    if (micWords === null) return;
+    const id = setTimeout(() => setWordsUp(null), WORDS_MS);
+    return () => clearTimeout(id);
+  }, [micWords]);
   const saidWords = useRef<string | null>(null);
   useEffect(() => {
     if (micWords !== null && micWords !== saidWords.current && sent.status?.kind !== 'sending') AccessibilityInfo.announceForAccessibility(micWords);
@@ -260,7 +273,8 @@ export function useTableTalk({
       const by = keyAt(g.from);
       setWorn((cur) => {
         const next = { ...cur };
-        for (const t of g.to) next[t] = { id: g.id, by };
+        // A hidden player's gift takes nobody else's off the seat.
+        for (const t of g.to) next[t] = { id: g.id, by, ...(isHidden(g.from) && cur[t] ? { under: cur[t] } : {}) };
         return next;
       });
       if (!atTable || isHidden(g.from)) return;
@@ -300,8 +314,9 @@ export function useTableTalk({
     },
     dropped() {
       if (unpaid.current === null) return;
+      // It may have got there after all: the room's own wait counts from it.
+      setGiftReadyAt(unpaid.current.at + GIFT_COOLDOWN_MS);
       unpaid.current = null;
-      setGiftReadyAt(0);
     },
   };
 
@@ -315,7 +330,7 @@ export function useTableTalk({
         gift: shownGift(worn[seat], hidden),
         speaking: speaking === seat || (echoing && seat === me),
         // Whoever it is from hidden mid-wave: down at once.
-        bubble: bubble && !isHidden(bubble.from) ? bubble : null,
+        bubble: bubble && !isHidden(bubble.from) && (bubble.by === null || bubble.from === me || !hidden.includes(bubble.by)) ? bubble : null,
       };
     }),
   };
@@ -327,7 +342,9 @@ export function useTableTalk({
     sendGift: cfg.gifts ? sendGift : undefined,
     giftReadyAt,
     mic: canSpeak ? gatedMic : null,
-    micWords: canSpeak ? micWords : null,
+    micWords: canSpeak ? wordsUp : null,
+    /** Ends a take because its button is about to be covered: what was said goes out. */
+    endTake,
     voiceHere,
     /** A public table's question: hear strangers here? */
     askOptIn: net.voiceOptIn && settings.voice && cfg.voice && optIn === 'ask',

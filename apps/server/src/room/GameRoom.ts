@@ -314,8 +314,17 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
     return msg;
   }
   /** A game-specific message ('rules' at a Bela table). Return true when it was this game's. */
-  protected handleGameMessage(_client: Client, _seat: number, _type: string, _message: unknown): boolean {
-    return false;
+  protected handleGameMessage(client: Client, seat: number, type: string, message: unknown): boolean {
+    if (type !== 'rules') return false;
+    if (!this.withinBurst(client, 'rules')) return true;
+    // The one rule every game has: a private table's host may keep voice off
+    // it, before the start, as at Bela's (whose own rules are BelaRoom's).
+    if (this.started || this.isPublic || seat !== this.actingHostSeat()) return true;
+    const voice = (message as { voice?: unknown } | undefined)?.voice;
+    if (typeof voice !== 'boolean' || voice === this.voiceOn) return true;
+    this.voiceOn = voice;
+    this.publish();
+    return true;
   }
   /**
    * What a seat may see before the table locks. The deck is dealt when the room

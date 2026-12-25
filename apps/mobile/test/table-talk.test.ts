@@ -70,6 +70,11 @@ describe('a gift', () => {
     expect(shownGift(worn, ['giver'])).toBeNull();
     expect(shownGift(worn, [])).toBe(GIFT_IDS[0]);
     expect(shownGift(undefined, [])).toBeNull();
+    // Nor does it take a friend's gift off the seat.
+    const over = { ...worn, under: { id: 'kava' as const, by: 'friend' } };
+    expect(shownGift(over, ['giver'])).toBe('kava');
+    expect(shownGift(over, ['giver', 'friend'])).toBeNull();
+    expect(shownGift(over, [])).toBe(GIFT_IDS[0]);
   });
 });
 

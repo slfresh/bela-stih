@@ -60,7 +60,7 @@ and ratings is our reading: check it in Play Console.
   Settings, between two taps on it, with a cross to throw a take away
   (RECORD_AUDIO, asked for at the first press). The server relays each clip to the other players at that table
   whose apps play voice, and drops it: nothing stores, decodes or logs audio
-  (apps/server/src/voice.ts, BelaRoom's 'voice' branch; pinned by
+  (apps/server/src/voice.ts, GameRoom's 'voice' branch; pinned by
   voice-server.test.ts and voice-smoke.ts). Receivers play it from a cache
   file / Blob URL deleted when it ends. On at every table; a private table's
   host can switch it off; every player can switch it off in Settings, mute
