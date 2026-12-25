@@ -54,7 +54,9 @@ grep -q '^reactNativeArchitectures=armeabi-v7a,arm64-v8a$' apps/mobile/android/g
 
 TASKS="bundleRelease assembleRelease"
 [ "$WHAT" = "aab" ] && TASKS="bundleRelease"
-(cd apps/mobile/android && ./gradlew $TASKS)
+# --rerun: Gradle does not see the EXPO_PUBLIC_ variables, so with nothing else
+# changed it would hand back the last bundle, made with the other choice.
+(cd apps/mobile/android && ./gradlew :app:createBundleReleaseJsAndAssets --rerun $TASKS)
 
 AAB=apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
 APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
@@ -117,6 +119,10 @@ if any(service.encode() in m or service.encode('utf-16-le') in m for m in manife
 mic = 'android.permission.RECORD_AUDIO'
 if not any(mic.encode() in m or mic.encode('utf-16-le') in m for m in manifests):
     sys.exit(f"!! {artifact} does not ask for {mic} (app.json blockedPermissions?) - voice messages cannot record")
+# Only a build for a server on this PC allows plain ws://; its manifest must not leak into a release.
+clear = 'usesCleartextTraffic'
+if any(clear.encode() in m or clear.encode('utf-16-le') in m for m in manifests):
+    sys.exit(f"!! {artifact} allows unencrypted traffic ({clear}) - a test build's manifest, not shippable")
 print(f"   {artifact}: expo-audio builds no MediaSession per player, no media service is declared, and the microphone is asked for")
 PY
 }
