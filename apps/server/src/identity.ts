@@ -9,12 +9,13 @@ import { BLOCK_LIST_MAX, INSTALL_ID_RE } from './protocol';
  * person, and it goes no further than the door: there it becomes its digest
  * (publishedId), and only the digest is held with the seat while the seat is
  * held and shown to the others at the table. Neither is ever stored or
- * logged, and the ID itself is never published to another app. Its two uses,
- * both by the digest: a player's block list (the digests of the seats it
+ * logged, and the ID itself is never published to another app. Its three uses,
+ * all by the digest: a player's block list (the digests of the seats it
  * blocked, also sent at join, also in memory) keeps two people who have
  * blocked each other from being seated together in quick play and from
- * reaching each other with clips, emotes and gifts; and the config's ban list
- * refuses an installation at the door.
+ * reaching each other with clips, emotes and gifts; the config's ban list
+ * refuses an installation at the door; and an app that was killed at a public
+ * table gets its own held seat back, from the same address (room/GameRoom.ts).
  */
 export interface Identity {
   /** The published digest (publishedId); '' when the app sent no ID (an older app, or the web before it made one). */

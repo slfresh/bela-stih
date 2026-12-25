@@ -75,7 +75,7 @@ const MOVE_BURST = 30;
 const MOVE_PER_SECOND = 10;
 
 /** A per-connection token bucket: a burst, refilled at a steady rate. */
-class MoveBucket {
+class Bucket {
   private tokens = MOVE_BURST;
   private at = 0;
   take(now: number): boolean {
@@ -197,6 +197,8 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
   /** Seats that have asked for another match; cleared on each restart. */
   protected readonly rematchVotes = new Set<number>();
   protected occupants: Occupant[] = [];
+  /** The open reconnection of each dropped player whose seat is held, by session: rejecting it kills their token. */
+  private readonly reconnections = new Map<string, ReturnType<Room['allowReconnection']>>();
   /** This table's turn clock: the game's own (startTurnMs), or what a private table's host chose. */
   protected turnMs = TURN_MS;
   /**
@@ -250,8 +252,9 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
    * its turn. And the latest of each that came inside its gap, waiting it out.
    */
   private lastGapAt = new Map<string, number>();
-  private deferred = new Map<string, ReturnType<typeof setTimeout>>();
-  private moveBuckets = new Map<string, MoveBucket>();
+  private deferred = new Map<string, { timer: ReturnType<typeof setTimeout>; message: unknown }>();
+  /** Each connection's moves, and a host's changes to the rules, keyed like the gaps: one bucket of each kind. */
+  private buckets = new Map<string, Bucket>();
   private voiceLimits = new Map<string, VoiceLimiter>();
   /** Numbers each relayed clip, so a client can tell its echo from another clip. */
   private voiceSeq = 0;
@@ -386,9 +389,22 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
     // The handler map is private to Room; reaching it is the only way to close
     // the lookup, since registering a named `__proto__` handler would set the
     // prototype instead of an own key.
-    Object.setPrototypeOf((this as unknown as { onMessageHandlers: object }).onMessageHandlers, null);
+    const handlers = (this as unknown as { onMessageHandlers: Record<string, unknown> }).onMessageHandlers;
+    Object.setPrototypeOf(handlers, null);
+    // Colyseus keeps its own answer to an unknown type in the same map, under
+    // a name a client can send too, and writes whatever came with it into a
+    // string: a payload that cannot become one throws. The '*' below answers
+    // unknown types here, so nothing needs it.
+    delete handlers['__no_message_handler'];
 
-    this.onMessage('*', (client: Client, type: string | number, message: unknown) => this.dispatch(client, String(type), message));
+    // The same lookup finds this handler when a client sends the type '*', and
+    // then calls it with the message where the type should be: anything at all,
+    // `{ toString: 1 }` included, which String() throws on. No game has a
+    // message of that name.
+    this.onMessage('*', (client: Client, type: unknown, message: unknown) => {
+      if (typeof type !== 'string' && typeof type !== 'number') return;
+      this.dispatch(client, String(type), message);
+    });
   }
 
   private dispatch(client: Client, type: string, message: unknown, replay = false): void {
@@ -473,6 +489,18 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
    * matters because whole mobile networks share one address, and two strangers
    * behind the same carrier must not be mistaken for a cheat.
    *
+   * A seat held for somebody whose connection dropped counts as taken, and it
+   * makes no difference whether the table has started: a seat reserved before
+   * the start can be opened after it, and a dropped seat can be walked back
+   * into with its token, which does not pass this door.
+   *
+   * An app that was killed has lost its token, and comes back through here. The
+   * same installation from the same address does not clash with its own held
+   * seat: it takes that seat over (heldSeatOf, onJoin). Otherwise its own ghost
+   * would send it to a second table and leave the first one, with nobody at it,
+   * to the next stranger. An app that sends no ID is given another table until
+   * the held seat is let go.
+   *
    * Private tables are exempt: you get in by knowing the code, and sharing it
    * with somebody is the entire point.
    */
@@ -500,28 +528,62 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
       throw new ServerError(WRONG_GAME_CODE, 'wrong game');
     }
     const origin = originOf(context);
+    // Their own held seat is no clash. It is only looked up here: whoever is
+    // refused below must still find it held, so it changes hands in onJoin.
+    const own = this.heldSeatOf(origin, installId);
     const clash =
       this.isPublic &&
-      !this.started &&
       origin !== '' &&
-      this.occupants.some((o) => o.sessionId !== null && o.connected && o.origin === origin);
+      this.occupants.some((o, i) => i !== own && o.sessionId !== null && o.origin === origin);
     if (clash) throw new ServerError(SAME_ORIGIN_CODE, 'seat already held from here');
     // A public table never seats two people who have blocked each other, either
     // way: quick play must not re-match them. A held seat is still that person.
     if (this.isPublic) {
       const me: Identity = { installId, blocked };
-      if (this.occupants.some((o) => o.sessionId !== null && blocksEither(me, o))) throw new ServerError(BLOCKED_CODE, 'blocked');
+      if (this.occupants.some((o, i) => i !== own && o.sessionId !== null && blocksEither(me, o))) throw new ServerError(BLOCKED_CODE, 'blocked');
     }
     return { origin, installId, blocked };
   }
 
+  /**
+   * At a public table, the seat held for this very installation while its
+   * connection is down - the one seat a join may take over - or null.
+   *
+   * Both have to match, the digest of the ID the app sent and the address, and
+   * an app that sent no ID never matches. The digest alone is no key: the table
+   * shows it to everyone, but the door hashes what it is sent (identity.ts), so
+   * whoever presents a copied digest comes out as somebody else. And a seat
+   * whose player is on the line is nobody's to take, not even their own.
+   */
+  private heldSeatOf(origin: string, installId: string): number | null {
+    if (!this.isPublic || origin === '' || installId === '') return null;
+    const i = this.occupants.findIndex((o) => o.sessionId !== null && !o.connected && o.origin === origin && o.installId === installId);
+    return i < 0 ? null : i;
+  }
+
   override onJoin(client: Client, options: { name?: string; avatar?: string } & JoinGifts & JoinVoice = {}): void {
-    const seat = this.freeSeat();
+    const auth = client.auth as ({ origin?: string } & Partial<Identity>) | undefined;
+    // Their own held seat first, and the same chair: at a table that has
+    // started, another one would show them a second hand. It changes hands in
+    // one go: it is released and taken before anybody is told, so nothing is
+    // played, dealt or voted through in between, and the old token is dead
+    // before it could be used. Should this new connection die before it has
+    // even said hello, there is nothing to hold and the chair is free at once:
+    // the app then starts over with quick play or the code.
+    const own = this.heldSeatOf(auth?.origin ?? '', auth?.installId ?? '');
+    if (own !== null) {
+      const before = this.occupants[own]!.sessionId!;
+      this.release(own);
+      // Colyseus keeps a rejected hold's timer to its end, half an hour at a
+      // started table, and the whole room in memory with it.
+      clearTimeout(this.reservedSeatTimeouts[before]);
+      this.reconnections.get(before)?.reject(new Error('taken over'));
+    }
+    const seat = own ?? this.freeSeat();
     if (seat === null) {
       client.leave(4000, 'table full');
       return;
     }
-    const auth = client.auth as ({ origin?: string } & Partial<Identity>) | undefined;
     this.occupants[seat] = {
       origin: auth?.origin ?? '',
       installId: auth?.installId ?? '',
@@ -546,8 +608,9 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
 
     // The series belongs to the people who sat down together, so a NEW face
     // resets it. A reconnect never lands here (it goes through
-    // allowReconnection), so a dropped player keeps the tally.
-    if (this.started) {
+    // allowReconnection), so a dropped player keeps the tally - and so does one
+    // who took their own held seat over.
+    if (this.started && own === null) {
       this.series = this.series.map(() => 0);
       this.matchNumber = 0;
       this.lastRecordedMatch = -1;
@@ -559,13 +622,19 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
       // this, an AFK first player would hang the table forever.
       this.armTimer();
     }
-    this.publish();
+    // Back at their own seat mid-match, the clocks re-arm as they do for a
+    // reconnect: nobody may have been on the line to arm them for.
+    if (this.started && own !== null) this.afterMove();
+    else this.publish();
   }
 
   override async onLeave(client: Client, consented?: boolean): Promise<void> {
     const seat = this.seatOf(client.sessionId);
     if (seat === null) return;
 
+    // The host's last 'clock' may be waiting out its gap. Once they are off the
+    // line it would be refused as anyone's, so it counts now.
+    if (!this.started && seat === this.actingHostSeat()) this.takeWaitingClock();
     this.occupants[seat]!.connected = false;
     if (this.started && consented !== true && this.waitsFor(seat)) {
       // A private table stands still for a friend whose phone rang: nobody
@@ -584,10 +653,10 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
       this.publish();
     }
 
-    // A deliberate leave frees the seat at once (release() re-checks the vote);
+    // A deliberate leave frees the seat at once (leaveEmpty() re-checks the vote);
     // a dropped connection is worth holding open for.
     if (consented === true) {
-      this.release(seat);
+      this.leaveEmpty(seat);
       return;
     }
 
@@ -599,7 +668,13 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
     this.maybeRematch();
 
     try {
-      await this.allowReconnection(client, this.started ? TABLE_RECONNECT_SECONDS : LOBBY_RECONNECT_SECONDS);
+      const reconnection = this.allowReconnection(client, this.started ? TABLE_RECONNECT_SECONDS : LOBBY_RECONNECT_SECONDS);
+      this.reconnections.set(client.sessionId, reconnection);
+      await reconnection;
+      this.reconnections.delete(client.sessionId);
+      // The same for whoever stood in as host: with this player back, a 'clock'
+      // of theirs still waiting would be refused.
+      if (!this.started) this.takeWaitingClock();
       this.occupants[seat]!.connected = true;
       this.occupants[seat]!.sessionId = client.sessionId;
       this.session.setSeatHuman(seat, true);
@@ -617,10 +692,13 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
       // line armed no countdown, and would otherwise wait for a press for ever.
       if (!this.maybeRematch()) this.afterMove();
     } catch {
-      this.release(seat);
+      this.reconnections.delete(client.sessionId);
+      // Not when their own app has taken the seat over (onJoin): somebody sits there.
+      if (this.occupants[seat]!.sessionId === client.sessionId) this.leaveEmpty(seat);
     }
   }
 
+  /** Whoever sat here has gone for good: the chair is empty and nothing at the table is theirs any more. */
   private release(seat: number): void {
     const wasHost = this.occupants[seat]!.sessionId === this.hostId;
     this.forget(this.occupants[seat]!.sessionId);
@@ -634,9 +712,14 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
     // their bot must not move yet either: it takes the seat when the hold ends.
     this.waiting.delete(seat);
     this.gaveUp.delete(seat);
-    if (this.started) this.handToBot(seat);
     // The crown passes to whoever is still seated.
     if (wasHost) this.hostId = this.occupants.find((o) => o.sessionId !== null)?.sessionId ?? null;
+  }
+
+  /** Release a seat nobody takes over: the table goes on without them. */
+  private leaveEmpty(seat: number): void {
+    this.release(seat);
+    if (this.started) this.handToBot(seat);
     if (this.maybeRematch()) return;
     // holdChanged, not afterMove: it is the one place that reschedules the
     // hold and hands over any seat that was waiting for the table to move.
@@ -672,8 +755,26 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
       const o = this.occupants[s]!;
       this.session.setSeatHuman(s, o.sessionId !== null && o.connected);
     }
+    this.takeWaitingClock();
     this.started = true;
     this.lock();
+  }
+
+  /**
+   * The host's last 'clock' may still be waiting out its gap (gap) when the
+   * table locks, and its timer would find the match started and drop it: the
+   * match would run on the choice before it. So it counts now, and likewise
+   * when the host drops, leaves or comes back (onLeave). The 'clock' branch checked it
+   * before it let it wait; only the host's is taken.
+   */
+  private takeWaitingClock(): void {
+    const host = this.actingHostSeat();
+    const key = `${host === null ? null : this.occupants[host]!.sessionId}:clock`;
+    const waiting = this.deferred.get(key);
+    if (waiting === undefined) return;
+    clearTimeout(waiting.timer);
+    this.deferred.delete(key);
+    this.turnMs = (waiting.message as { seconds: number }).seconds * 1000;
   }
 
   /** A seat with a person in it who is on the line. */
@@ -735,9 +836,7 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
       // third joiner can act before the fourth player exists, and the fourth
       // arrives bound to a contract they never saw.
       if (!this.started) return;
-      let bucket = this.moveBuckets.get(client.sessionId);
-      if (!bucket) this.moveBuckets.set(client.sessionId, (bucket = new MoveBucket()));
-      if (!bucket.take(Date.now())) {
+      if (!this.withinBurst(client, 'move')) {
         // Only the sender hears about it, so a flood costs the others nothing.
         client.send(MSG.error, { reason: 'too fast' });
         return;
@@ -1067,16 +1166,24 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
       // A millisecond over, so the retry is never a hair inside the gap.
       at + SIT_GAP_MS - now + 1,
     );
-    this.deferred.set(key, timer);
+    this.deferred.set(key, { timer, message });
     return false;
+  }
+
+  /** May this connection send one more of this kind (Bucket)? For messages where each one counts and a gap would lose some. */
+  protected withinBurst(client: Client, kind: string): boolean {
+    const key = `${client.sessionId}:${kind}`;
+    let bucket = this.buckets.get(key);
+    if (!bucket) this.buckets.set(key, (bucket = new Bucket()));
+    return bucket.take(Date.now());
   }
 
   /** Drop a message of this kind still waiting out its gap (gap). */
   private cancelDeferred(client: Client, kind: string): void {
     const key = `${client.sessionId}:${kind}`;
-    const timer = this.deferred.get(key);
-    if (timer === undefined) return;
-    clearTimeout(timer);
+    const waiting = this.deferred.get(key);
+    if (waiting === undefined) return;
+    clearTimeout(waiting.timer);
     this.deferred.delete(key);
   }
 
@@ -1359,12 +1466,12 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
     this.lastSitAt.delete(sessionId);
     this.lastVoteAt.delete(sessionId);
     this.lastGiftAt.delete(sessionId);
-    this.moveBuckets.delete(sessionId);
     this.voiceLimits.delete(sessionId);
     this.lastVoiceInAt.delete(sessionId);
+    for (const key of [...this.buckets.keys()]) if (key.startsWith(`${sessionId}:`)) this.buckets.delete(key);
     // The pause, away and clock gaps, and any of those still waiting one out.
     for (const key of [...this.lastGapAt.keys()]) if (key.startsWith(`${sessionId}:`)) this.lastGapAt.delete(key);
-    for (const [key, timer] of [...this.deferred]) {
+    for (const [key, { timer }] of [...this.deferred]) {
       if (!key.startsWith(`${sessionId}:`)) continue;
       clearTimeout(timer);
       this.deferred.delete(key);
@@ -1448,7 +1555,7 @@ export abstract class GameRoom<D extends AnyGame> extends Room {
     this.stopNext();
     if (this.holdTimer !== null) clearTimeout(this.holdTimer);
     this.holdTimer = null;
-    for (const timer of this.deferred.values()) clearTimeout(timer);
+    for (const { timer } of this.deferred.values()) clearTimeout(timer);
     this.deferred.clear();
   }
 }

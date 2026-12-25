@@ -93,8 +93,13 @@ export class BelaRoom extends GameRoom<typeof BELA> {
     return { ...view, hand: [], myDeclarations: [], legalActions: [] };
   }
 
-  protected override handleGameMessage(_client: Client, seat: number, type: string, message: unknown): boolean {
+  protected override handleGameMessage(client: Client, seat: number, type: string, message: unknown): boolean {
     if (type !== 'rules') return false;
+    // Each change shuffles a new deck and republishes to everyone. Not the
+    // clock's gap, which keeps only the latest: these come one setting at a
+    // time, so two quick taps on two settings must both count. No host taps
+    // through a burst this size.
+    if (!this.withinBurst(client, 'rules')) return true;
     // The same four conditions as the clock: before the start, a private
     // table, its host, and only what is offered.
     const m = message as

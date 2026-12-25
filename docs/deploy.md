@@ -149,7 +149,7 @@ the app turns it into words (`apps/mobile/src/net/trouble.ts`):
 | 4301 | this app is too old for the server (`minProto`) | every table |
 | 4303 | this installation is banned (`banned`) | every table |
 | 4305 | the code belongs to a table of another game | every table |
-| 4300 | someone from the same network already sits here | public tables, before the start |
+| 4300 | someone from the same network already sits here, or has a seat held here while their connection is down | public tables |
 | 4302 | someone here has blocked this player, or the other way round | public tables |
 
 An app from before the other games (1.6.1 and older) does not say which games
@@ -158,6 +158,14 @@ table it gets 4212 "not found" instead, which it shows as "no such table".
 4300 and 4302 cost nobody a game: quick play opens a fresh table instead.
 Those two are not checked at private tables, where people come by invitation;
 there a block still stops messages, emotes and gifts between the two.
+
+An app that was killed is not refused its own held seat: the same install ID
+from the same address takes that seat over, in quick play and by code, and the
+old connection's token stops working. That needs the seat's connection to be
+down: until the server has noticed the drop, it is 4300. It is also 4300 for an
+app that sends no install ID, for as long as the seat is held: a minute in the
+lobby, half an hour once the table plays (a started table lets nobody new in by
+code or quick play anyway).
 
 ## Wire transcripts
 
@@ -185,11 +193,11 @@ of the server's (`-w @belot/server`):
 | `smoke` | Bela: four clients play a deal; no client is ever sent a card held by another seat |
 | `smoke:emote` | emotes are relayed and rate-limited, unknown ones dropped |
 | `smoke:gift` | gifts: rate limit, the table gift, a seat keeping its gift through a dropped connection and losing it when its player leaves |
-| `smoke:rules` | a private Bela table's rules: match length and version, and a 501 match (and its rematch) really ending at 501 |
+| `smoke:rules` | a private Bela table's rules: match length and version, the host's last clock counting even if they drop or leave right after it, and a 501 match (and its rematch) really ending at 501 |
 | `smoke:hold` | pausing, waiting for a dropped friend, the next-deal countdown, short codes (over a minute: it waits out the old 60 s seat hold on purpose) |
 | `smoke:voice` | voice clips: relayed to the seats that can hear, the sender's echo, the limiter, junk dropped with the socket kept open, the host's switch |
 | `smoke:identity` | install IDs shown only as digests, blocks, bans, and strangers' voice off until asked for |
-| `smoke:door` | every game's table refuses with the right code (all of the table above but 4300), and `gamesOff` closes one game alone |
+| `smoke:door` | every game's table refuses with the right code (all of the table above), a killed app takes its own held seat over and nobody else does, `gamesOff` closes one game alone, and neither a hostile message nor an escaped exception stops the server |
 | `smoke:osmice` | a whole Osmice match with nobody's hidden cards leaking, and codes of another game refused |
 | `smoke:casino` | Hold'em, Blackjack and Baccarat: nobody is sent a hidden card, and a betting window closes on its own clock |
 

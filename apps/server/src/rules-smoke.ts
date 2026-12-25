@@ -12,7 +12,10 @@ import { MSG, ROOM_NAME, ROOM_NAME_MODES, type RoomMessage } from './protocol';
  *    keeps 1001 and Lagana whatever anyone sends;
  *  - the choice is what the game is played to: a 501 match ends at the first
  *    deal a team passes 501 (not at 1001), and a rematch keeps it;
- *  - after the start nothing changes it.
+ *  - after the start nothing changes it;
+ *  - the host's last pick of the turn clock counts however soon the table
+ *    starts after it or the host drops or leaves, and a flood of rule changes is cut off without a
+ *    person's quick taps ever being lost.
  *
  *   npm run start --workspace @belot/server        # in one terminal
  *   npx tsx apps/server/src/rules-smoke.ts         # in another (under a minute)
@@ -169,6 +172,88 @@ async function main(): Promise<void> {
   await wait(500);
   check(strong.last?.botLevel === 'hard', 'a table created with strong bots starts with them');
   await strong.room.leave(true);
+
+  // ---- the last clock counts, however soon the table locks ----
+  const hasty = side();
+  wire(await client.create(ROOM_NAME_MODES, { name: 'Brzi', private: true }), hasty);
+  await wait(300);
+  for (const seconds of [60, 90]) hasty.room.send('clock', { seconds });
+  hasty.room.send('start', {});
+  await wait(600);
+  check(hasty.last?.status === 'playing' && hasty.last?.turnSeconds === 90 && hasty.last?.turnTotalMs === 90_000, `clock 60, clock 90 and start at once: the match runs on 90 (${hasty.last?.turnSeconds}, ${hasty.last?.turnTotalMs} ms)`);
+  await hasty.room.leave(true);
+  const full = [side(), side(), side(), side()];
+  wire(await client.create(ROOM_NAME_MODES, { name: 'Puni', private: true }), full[0]!);
+  for (const s of full.slice(1, 3)) wire(await client.joinById(full[0]!.room.roomId, { name: 'Gost' }), s);
+  await wait(300);
+  for (const seconds of [60, 90]) full[0]!.room.send('clock', { seconds });
+  const sentAt = Date.now();
+  wire(await client.joinById(full[0]!.room.roomId, { name: 'Zadnji' }), full[3]!);
+  const lockedAfter = Date.now() - sentAt;
+  await wait(600);
+  check(lockedAfter < 250, `the fourth player sits down inside the clock's gap (${lockedAfter} ms), or the next line proves nothing`);
+  check(full[0]!.last?.status === 'playing' && full[0]!.last?.turnSeconds === 90, `clock 60, clock 90 and the fourth player: 90 too (${full[0]!.last?.turnSeconds})`);
+  for (const s of full) await s.room.leave(true);
+  for (const [how, consented] of [['drops', false], ['leaves', true]] as const) {
+    const gone = side();
+    const stays = side();
+    wire(await client.create(ROOM_NAME_MODES, { name: 'Ode', private: true }), gone);
+    wire(await client.joinById(gone.room.roomId, { name: 'Ostaje' }), stays);
+    await wait(300);
+    for (const seconds of [60, 90]) gone.room.send('clock', { seconds });
+    await wait(50);
+    const before = stays.last?.turnSeconds;
+    await gone.room.leave(consented);
+    await wait(400);
+    check(before === 60 && stays.last?.turnSeconds === 90, `clock 60, clock 90 and the host ${how} inside the gap: the lobby is on 90 (${before}, then ${stays.last?.turnSeconds})`);
+    stays.room.send('start', {});
+    await wait(400);
+    check(stays.last?.status === 'playing' && stays.last?.turnTotalMs === 90_000, `and so is the match the guest starts (${stays.last?.turnTotalMs} ms)`);
+    await stays.room.leave(true);
+  }
+  // And the stand-in's choice, when the host is back inside the gap.
+  const away = side();
+  const standIn = side();
+  wire(await client.create(ROOM_NAME_MODES, { name: 'Vraca se', private: true }), away);
+  wire(await client.joinById(away.room.roomId, { name: 'Zamjena' }), standIn);
+  await wait(300);
+  const token = away.room.reconnectionToken;
+  await away.room.leave(false);
+  await wait(300);
+  for (const seconds of [60, 90]) standIn.room.send('clock', { seconds });
+  wire(await client.reconnect(token), away);
+  await wait(500);
+  check(standIn.last?.turnSeconds === 90, `clock 60, clock 90 from the stand-in and the host back inside the gap: the lobby is on 90 (${standIn.last?.turnSeconds})`);
+  await away.room.leave(true);
+  await standIn.room.leave(true);
+
+  // ---- quick taps all count, a flood does not ----
+  const tapper = side();
+  wire(await client.create(ROOM_NAME_MODES, { name: 'Tapkac', private: true }), tapper);
+  await wait(300);
+  let sent = 0;
+  tapper.room.onMessage(MSG.room, (m: RoomMessage) => {
+    tapper.last = m;
+    sent++;
+  });
+  // One setting a message, as the app sends them, and faster than any thumb.
+  for (let i = 0; i < 6; i++) {
+    tapper.room.send('rules', { target: 701 });
+    tapper.room.send('rules', { mode: 'hard' });
+    tapper.room.send('rules', { botLevel: 'easy' });
+    tapper.room.send('rules', { target: 501 });
+  }
+  await wait(400);
+  check(tapper.last?.target === 501 && tapper.last?.mode === 'hard' && tapper.last?.botLevel === 'easy', '24 taps at once on three settings: every one counts');
+  await wait(3000);
+  sent = 0;
+  for (let i = 0; i < 2000; i++) tapper.room.send('rules', { mode: i % 2 === 0 ? 'easy' : 'hard' });
+  await wait(800);
+  check(sent > 0 && sent < 60, `2000 changes at once: the table is told of a few dozen (${sent})`);
+  tapper.room.send('rules', { target: 1001 });
+  await wait(400);
+  check(tapper.last?.target === 1001, 'and a tap after it is taken again');
+  await tapper.room.leave(true);
 
   // ---- quick play keeps the full game ----
   const stranger = side();

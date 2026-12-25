@@ -11,6 +11,8 @@ import {
   buildPots,
   categoryOf,
   chipsInPlay,
+  decideHoldem,
+  equity,
   evaluate,
   type HoldemAction,
   type HoldemState,
@@ -427,6 +429,51 @@ describe('a hold’em table', () => {
     const session = new Session(HOLDEM, { seats: 3, seed: 2, humanSeats: [0, 1, 2], config: { blindsUpEvery: 0 } });
     const seat = session.actors()[0]!;
     expect(HOLDEM.defaultAction(session.state, seat, () => 0.5, 'medium')).toEqual({ type: 'FOLD', seat });
+  });
+});
+
+describe('what a bot’s decision costs', () => {
+  /** Hands evaluated and random numbers drawn for one decision on the river against so many opponents. */
+  const cost = (opponents: number, level: BotLevel) => {
+    let hands = 0;
+    let draws = 0;
+    // Every hand evaluated reads each board card's rank once, so one board card counts them.
+    const board = H('Th 7c 2h Jd 4s').map((c, i) => (i > 0 ? c : { ...c, get rank() { hands++; return c.rank; } }));
+    const s = table(Array.from({ length: opponents + 1 }, () => 1000));
+    const v = HOLDEM.view(s, s.toAct!);
+    v.board = board;
+    v.players[v.seat]!.hole = H('9s 9d');
+    const rng = makeRng(opponents);
+    decideHoldem(v, () => (draws++, rng()), level);
+    return { hands, draws };
+  };
+
+  it('stays about the same however many opponents there are', () => {
+    for (const level of ['easy', 'medium', 'hard'] as BotLevel[]) {
+      const six = cost(5, level);
+      for (const opponents of [6, 7, 8]) {
+        const c = cost(opponents, level);
+        expect(c.draws, `${level}, ${opponents} opponents, cards dealt`).toBeLessThanOrEqual(six.draws * 1.02);
+        expect(c.hands, `${level}, ${opponents} opponents, hands evaluated`).toBeLessThanOrEqual(six.hands * 1.1);
+      }
+      // A deal already lost is not played out: at a table of six under four of the six hands are looked at.
+      expect(six.hands / cost(1, level).hands, level).toBeLessThan(2);
+    }
+  });
+
+  it('is not saved on a table of up to six: the same number of deals as ever, and the same answers', () => {
+    // Two cards for each opponent a deal, the board being out; one more draw may decide a bluff.
+    for (const opponents of [1, 2, 3, 4, 5]) {
+      const deals = (level: BotLevel) => Math.floor(cost(opponents, level).draws / (2 * opponents));
+      expect([deals('easy'), deals('medium'), deals('hard')], `${opponents} opponents`).toEqual([60, 200, 400]);
+    }
+    // Worked out before a lost deal was cut short (the fourth is a board everyone plays: five share it).
+    const eq = (hole: string, board: string, opponents: number) => equity(H(hole), board ? H(board) : [], opponents, 200, makeRng(7));
+    expect(eq('As Ad', '', 1)).toBeCloseTo(0.86, 10);
+    expect(eq('As Kd', '', 5)).toBeCloseTo(0.2408333333, 9);
+    expect(eq('9h 8h', 'Th 7c 2h', 3)).toBeCloseTo(0.53, 10);
+    expect(eq('2c 3c', 'Ts Js Qs Ks As', 4)).toBeCloseTo(0.2, 10);
+    expect(eq('Qd Qc', 'Qh 7c 7d 2s', 8)).toBeCloseTo(0.99, 10);
   });
 });
 

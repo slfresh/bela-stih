@@ -145,6 +145,9 @@ export function rangeFloor(fraction: number): number {
  * How often `hole` wins against `opponents`, the board completed at random.
  * Opponents hold random hands — or, given `floor`, hands at least that good
  * by `startingScore` (a player who bets big rarely holds junk).
+ *
+ * A deal is over at the first opponent whose hand beats mine: the others can
+ * change nothing, and at a full table most deals are lost early.
  */
 export function equity(hole: Card52[], board: Card52[], opponents: number, iterations: number, rng: Rng, floor = -Infinity): number {
   if (opponents <= 0) return 1;
@@ -177,20 +180,30 @@ export function equity(hole: Card52[], board: Card52[], opponents: number, itera
     const full = board.slice();
     while (full.length < 5) full.push(take());
     const mine = evaluate(hole.concat(full));
-    let best = 0;
     let ties = 0;
-    for (let o = 0; o < opponents; o++) {
+    let beaten = false;
+    for (let o = 0; o < opponents && !beaten; o++) {
       const theirs = evaluate(opp[o]!.concat(full));
-      if (theirs > best) {
-        best = theirs;
-        ties = 0;
-      }
-      if (theirs === best) ties++;
+      if (theirs > mine) beaten = true;
+      else if (theirs === mine) ties++;
     }
-    if (mine > best) score += 1;
-    else if (mine === best) score += 1 / (ties + 1);
+    if (!beaten) score += 1 / (ties + 1);
   }
   return score / iterations;
+}
+
+/** Up to this many opponents (a table of six) a bot simulates its level's full number of deals. */
+const FULL_SIMULATION_OPPONENTS = 5;
+
+/**
+ * How many deals a decision simulates. Past a table of six the number comes
+ * down as the opponents go up, so a decision at a table of nine costs about
+ * what it costs at six: online every table shares one thread, and one fold
+ * there can set eight bots deciding in a row.
+ */
+function simulations(level: BotLevel, opponents: number): number {
+  const full = level === 'easy' ? 60 : level === 'medium' ? 200 : 400;
+  return opponents <= FULL_SIMULATION_OPPONENTS ? full : Math.round((full * FULL_SIMULATION_OPPONENTS) / opponents);
 }
 
 export function decideHoldem(view: HoldemView, rng: Rng, level: BotLevel): HoldemAction {
@@ -209,7 +222,7 @@ export function decideHoldem(view: HoldemView, rng: Rng, level: BotLevel): Holde
   };
 
   const opponents = view.players.filter((p, i) => i !== seat && (p.status === 'active' || p.status === 'allIn')).length;
-  const iterations = level === 'easy' ? 60 : level === 'medium' ? 200 : 400;
+  const iterations = simulations(level, opponents);
   const toCall = view.toCall;
   // Hard reads the bet: facing one, the opponent's hand is from the top half;
   // facing a big one (two thirds of the pot or more), from the top third.

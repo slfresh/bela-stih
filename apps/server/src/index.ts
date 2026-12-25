@@ -25,10 +25,11 @@ import { MAX_FRAME_BYTES, MIN_PROTO, PROTO, ROOM_NAME, ROOM_NAME_MODES, ROOM_NAM
 
 /**
  * Every room on this host shares one process, so an escaped throw from one
- * table's message handler ends every other table's match too. BelaRoom catches
+ * table's message handler ends every other table's match too. GameRoom catches
  * per-message already; this is the backstop for anything that gets past it —
  * a timer callback, a promise nobody awaited. Log it and keep serving: one bad
- * room is a bug, a dead process is an outage.
+ * room is a bug, a dead process is an outage. It holds only because Colyseus's
+ * own handler, which closes every table and exits, is not installed (below).
  */
 process.on('uncaughtException', (err) => {
   console.error('[bela] uncaught exception (server stays up):', err);
@@ -73,7 +74,23 @@ const gameServer = new Server({
   // Room for one voice clip in a frame (protocol.ts); the default 4 KB closed
   // the socket of anyone who sent one.
   transport: new WebSocketTransport({ server: httpServer, maxPayload: MAX_FRAME_BYTES }),
+  // Colyseus's own handling comes as one piece: the stop signals, and with them
+  // an uncaughtException listener that shuts the whole server down and exits
+  // with 1, whatever our listener above does. So the signals are ours too.
+  gracefullyShutdown: false,
 });
+
+// A deploy (docker stop) or Ctrl+C: every table is closed properly, then the
+// process exits. Once: a second signal, which both a terminal and tsx can send,
+// must neither cut the first shutdown short nor kill the process under it.
+let stopping = false;
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
+    void gameServer.gracefullyShutdown();
+  });
+}
 
 gameServer.define(ROOM_NAME, BelaRoom);
 // Tables for apps that know the three versions (protocol.ts): they say so.
