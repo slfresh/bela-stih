@@ -12,9 +12,7 @@ import { WebShell } from './src/WebShell';
 import { OfflineGame } from './src/OfflineGame';
 import { OnlineGame } from './src/net/OnlineGame';
 import { OsmiceGame } from './src/games/osmice/OsmiceGame';
-import { BaccaratGame } from './src/games/casino/BaccaratGame';
-import { BlackjackGame } from './src/games/casino/BlackjackGame';
-import { HoldemGame } from './src/games/casino/HoldemGame';
+import { CASINO } from './src/games/casino';
 import { OnlineTable } from './src/games/OnlineTable';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { LicencesScreen } from './src/screens/LicencesScreen';
@@ -291,12 +289,12 @@ export default function App() {
     ) : launch.mode === 'offline' ? (
       <OfflineGame settings={settings} onSettingsChange={updateSettings} onExit={exitToHome} />
     ) : launch.mode === 'game' ? (
-      launch.game === 'holdem' ? (
-        <HoldemGame settings={settings} players={launch.players} level={settings.botLevel} onExit={exitToHome} />
-      ) : launch.game === 'blackjack' ? (
-        <BlackjackGame settings={settings} players={launch.players} level={settings.botLevel} onExit={exitToHome} />
-      ) : launch.game === 'baccarat' ? (
-        <BaccaratGame settings={settings} players={launch.players} level={settings.botLevel} onExit={exitToHome} />
+      CASINO && launch.game === 'holdem' ? (
+        <CASINO.HoldemGame settings={settings} players={launch.players} level={settings.botLevel} onExit={exitToHome} />
+      ) : CASINO && launch.game === 'blackjack' ? (
+        <CASINO.BlackjackGame settings={settings} players={launch.players} level={settings.botLevel} onExit={exitToHome} />
+      ) : CASINO && launch.game === 'baccarat' ? (
+        <CASINO.BaccaratGame settings={settings} players={launch.players} level={settings.botLevel} onExit={exitToHome} />
       ) : (
         <OsmiceGame settings={settings} players={launch.players} level={settings.botLevel} onExit={exitToHome} />
       )

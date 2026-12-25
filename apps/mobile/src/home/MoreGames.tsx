@@ -3,8 +3,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NetHow } from '../games/netJoin';
 import type { Lang } from '@belot/i18n';
 import { OsmiceCard } from '../games/osmice/OsmiceCard';
-import { Card52View } from '../games/casino/Card52';
-import { ChipDisc } from '../games/casino/Chips';
+import { CASINO } from '../games/casino';
 import { Button } from '../ui/Button';
 import { Panel } from '../ui/Panel';
 import { useRemoteConfig } from '../remoteConfig';
@@ -221,8 +220,8 @@ export function MoreGames({
     initial: 4,
     quick: 4,
   };
-  const ace = (rank: 'A' | 'K' | 'Q', suit: 'spades' | 'hearts' | 'diamonds') => <Card52View card={{ id: `${rank}${suit[0]}`, rank, suit }} width={44} />;
-  const casino: Row[] = [
+  const ace = (rank: 'A' | 'K' | 'Q', suit: 'spades' | 'hearts' | 'diamonds') => CASINO && <CASINO.Card52View card={{ id: `${rank}${suit[0]}`, rank, suit }} width={44} />;
+  const casino: Row[] = !CASINO ? [] : [
     { game: 'holdem', name: lang.holdem.name, line: lang.holdem.tagline, art: ace('A', 'spades'), seats: range(2, 9), initial: 6, quick: 6 },
     { game: 'blackjack', name: lang.blackjack.name, line: lang.blackjack.tagline, art: ace('K', 'hearts'), seats: range(1, 5), initial: 3, quick: 4 },
     { game: 'baccarat', name: lang.baccarat.name, line: lang.baccarat.tagline, art: ace('Q', 'diamonds'), seats: range(1, 7), initial: 4, quick: 5 },
@@ -239,18 +238,20 @@ export function MoreGames({
       <Panel label={lang.games.moreGames}>
         <GameRow row={osmice} lang={lang} online={open('osmice')} onPlay={onPlay} onOnline={onOnline} onRules={onRules} />
       </Panel>
-      <Panel label={lang.casino.heading}>
-        <View style={styles.casinoHead}>
-          <ChipDisc value={100} size={22} />
-          <Text style={[styles.balance, num]}>{lang.casino.balance(chips)}</Text>
-        </View>
-        <Text style={styles.note}>{lang.casino.playMoney}</Text>
-        {casino.map((row, i) => (
-          <View key={row.game} style={i > 0 ? styles.divider : undefined}>
-            <GameRow row={row} lang={lang} online={open(row.game)} onPlay={onPlay} onOnline={onOnline} onRules={onRules} />
+      {CASINO && (
+        <Panel label={lang.casino.heading}>
+          <View style={styles.casinoHead}>
+            <CASINO.ChipDisc value={100} size={22} />
+            <Text style={[styles.balance, num]}>{lang.casino.balance(chips)}</Text>
           </View>
-        ))}
-      </Panel>
+          <Text style={styles.note}>{lang.casino.playMoney}</Text>
+          {casino.map((row, i) => (
+            <View key={row.game} style={i > 0 ? styles.divider : undefined}>
+              <GameRow row={row} lang={lang} online={open(row.game)} onPlay={onPlay} onOnline={onOnline} onRules={onRules} />
+            </View>
+          ))}
+        </Panel>
+      )}
     </>
   );
 }

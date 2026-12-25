@@ -323,12 +323,15 @@ For the owner; nothing is decided or submitted.
 | Target audience | 13+, the answer above | adults only |
 | Who feels it | nobody new | Bela's players too: it is one listing with one rating |
 | Forms to redo | read them again; nothing here should change them | IARC, target audience, store text, before any track gets the build |
-| Work left in the app | hide the casino games in that build (below) | none for this |
+| Work left in the app | none: `EXPO_PUBLIC_CASINO=0` (below) | none for this |
 
 - **`gamesOff` is not enough for the first column.** It closes the online tables
   only. The casino panel stays on Home and the games still play against bots, so
   the honest answer to "simulated gambling" would still be yes. A Bela + Osmice
-  build needs the panel left out of the app itself; no switch does that today.
+  build is made with `EXPO_PUBLIC_CASINO=0`: the casino games' code is not in the
+  bundle at all, and both build scripts read the bundle back to be sure. Only
+  their translated words remain, which nothing shows. An EAS build must be given
+  the same variable in `eas.json`; it is not there yet, because nothing is decided.
 - **The web version** at belastih.com/igra has no store rating around it and no
   age question. Building it from this version puts the casino games there for
   anyone. Decide that separately.

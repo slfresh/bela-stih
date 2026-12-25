@@ -62,7 +62,7 @@ to is always there - even after a rollback followed by a fix.
 
 The deploy also ships whatever is in `deploy/site/igra`, the browser version at
 `belastih.com/igra`. That folder is not in git: build it first with
-`bash scripts/build-web.sh`, or an old copy (or none) goes up. A web build of
+`EXPO_PUBLIC_CASINO=0 bash scripts/build-web.sh` (1 with the casino games), or an old copy (or none) goes up. A web build of
 this version puts all five games on the open web, outside the Play rating, so
 decide that separately from the server ([compliance-checklist.md](compliance-checklist.md),
 "Open decision").

@@ -8,6 +8,7 @@ import type { SeriesBook } from '../storage';
 import { Button } from '../ui/Button';
 import { StatTile } from '../ui/StatTile';
 import { font, ink, num, space, stroke, team, type } from '../theme';
+import { CASINO } from '../games/casino';
 import { Panel, ScreenShell } from './common';
 
 /** How many groups of four, and how many people, the page lists. */
@@ -142,7 +143,7 @@ export function StatsScreen({
       <Text style={styles.section} accessibilityRole="header">
         {g.statsHeading}
       </Text>
-      {(['osmice', 'holdem', 'blackjack', 'baccarat'] as const).map((game) => {
+      {(CASINO ? (['osmice', 'holdem', 'blackjack', 'baccarat'] as const) : (['osmice'] as const)).map((game) => {
         const st = gameStats(profile, game);
         const name = game === 'osmice' ? lang.osmice.name : game === 'holdem' ? lang.holdem.name : game === 'blackjack' ? lang.blackjack.name : lang.baccarat.name;
         return (
@@ -158,9 +159,11 @@ export function StatsScreen({
           </Panel>
         );
       })}
-      <Panel label={lang.casino.heading}>
-        <Text style={[styles.line, num]}>{lang.casino.balance(chips)}</Text>
-      </Panel>
+      {CASINO && (
+        <Panel label={lang.casino.heading}>
+          <Text style={[styles.line, num]}>{lang.casino.balance(chips)}</Text>
+        </Panel>
+      )}
 
       <Button label={ui.historyOpen} tone="plain" onPress={onOpenHistory} />
       <Text style={styles.local}>{ui.historyLocal}</Text>

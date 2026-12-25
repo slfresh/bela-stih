@@ -289,7 +289,9 @@ Internal testing goes out without notes. For closed testing and production:
 
 Two ways to a signed AAB:
 
-- **`bash scripts/build-android.sh`**, on this PC: the preferred one. It reads
+- **`EXPO_PUBLIC_CASINO=0 bash scripts/build-android.sh`** (0: Bela and Osmice; 1: all
+  five; it refuses to guess, leaves the casino games' code out of the bundle and
+  reads the bundle back), on this PC: the preferred one. It reads
   the finished bundle back and refuses a build whose report address is still the
   placeholder, whose server URL is wrong or whose audio patch did not take, and
   it keeps the source map (`apps/mobile/sourcemaps/`) a crash report is read

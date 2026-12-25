@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the web bundle into deploy/site/igra, ready for deploy-server.sh.
 #
-#   bash scripts/build-web.sh
+#   EXPO_PUBLIC_CASINO=0 bash scripts/build-web.sh   # Bela and Osmice; 1 for all five games
 #
 # Two belts, because this went wrong silently twice. The client derives the
 # server from the page origin at runtime (see useNetGame.ts), AND the URL is
@@ -13,6 +13,10 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 export EXPO_PUBLIC_SERVER_URL="${EXPO_PUBLIC_SERVER_URL:-wss://belastih.com}"
+case "${EXPO_PUBLIC_CASINO:-}" in
+  0 | 1) export EXPO_PUBLIC_CASINO ;;
+  *) echo "!! say which games: EXPO_PUBLIC_CASINO=0 (Bela and Osmice) or EXPO_PUBLIC_CASINO=1 (all five)"; exit 1 ;;
+esac
 echo "== building web bundle against $EXPO_PUBLIC_SERVER_URL"
 
 (cd apps/mobile && npx expo export --platform web --output-dir ../../deploy/site/igra --clear)
@@ -32,6 +36,13 @@ if grep -q 'ws://localhost:2567' "$BUNDLE"; then
 fi
 if ! grep -q "$EXPO_PUBLIC_SERVER_URL" "$BUNDLE"; then
   echo "!! $BUNDLE does not contain $EXPO_PUBLIC_SERVER_URL — not shippable"
+  exit 1
+fi
+
+HAS=0
+if grep -q 'casino-games-in-this-build' "$BUNDLE"; then HAS=1; fi
+if [ "$HAS" != "$EXPO_PUBLIC_CASINO" ]; then
+  echo "!! $BUNDLE: casino games in it: $HAS, asked for: $EXPO_PUBLIC_CASINO — not shippable"
   exit 1
 fi
 

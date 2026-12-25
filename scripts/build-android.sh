@@ -3,8 +3,9 @@
 # for the phone — and refuse to hand over either if it cannot reach the real
 # server.
 #
-#   bash scripts/build-android.sh            # AAB + APK
-#   bash scripts/build-android.sh aab        # AAB only
+#   EXPO_PUBLIC_CASINO=0 bash scripts/build-android.sh       # AAB + APK, Bela and Osmice
+#   EXPO_PUBLIC_CASINO=1 bash scripts/build-android.sh       # AAB + APK, all five games
+#   EXPO_PUBLIC_CASINO=0 bash scripts/build-android.sh aab   # AAB only
 #
 # Why this exists. `eas.json` sets EXPO_PUBLIC_SERVER_URL for cloud builds,
 # but these builds are made here with Gradle, which never reads eas.json. Two
@@ -22,6 +23,14 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 WHAT="${1:-both}"
 export EXPO_PUBLIC_SERVER_URL="${EXPO_PUBLIC_SERVER_URL:-wss://belastih.com}"
 SDK_DIR="${ANDROID_SDK_DIR:-C:/Users/slfresh/AppData/Local/Android/Sdk}"
+
+# Which games go in decides the Play rating and audience, so nothing is assumed.
+case "${EXPO_PUBLIC_CASINO:-}" in
+  0) echo "== WITHOUT the casino games: Bela and Osmice" ;;
+  1) echo "== WITH the casino games: all five (simulated gambling, adults only on Play)" ;;
+  *) echo "!! say which games: EXPO_PUBLIC_CASINO=0 (Bela and Osmice) or EXPO_PUBLIC_CASINO=1 (all five)"; exit 1 ;;
+esac
+export EXPO_PUBLIC_CASINO
 
 echo "== building Android against $EXPO_PUBLIC_SERVER_URL"
 
@@ -55,9 +64,9 @@ APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 check() {
   local artifact="$1" entry="$2"
   [ -f "$artifact" ] || { echo "!! $artifact was not produced"; exit 1; }
-  python - "$artifact" "$entry" "$EXPO_PUBLIC_SERVER_URL" <<'PY'
+  python - "$artifact" "$entry" "$EXPO_PUBLIC_SERVER_URL" "$EXPO_PUBLIC_CASINO" <<'PY'
 import sys, zipfile
-artifact, entry, wanted = sys.argv[1], sys.argv[2], sys.argv[3]
+artifact, entry, wanted, casino = sys.argv[1:5]
 with zipfile.ZipFile(artifact) as z:
     try:
         blob = z.read(entry)
@@ -69,6 +78,10 @@ if wanted.encode() not in blob:
     sys.exit(f"!! {artifact} does not contain {wanted} - not shippable")
 if b"ws://localhost:2567" in blob:
     sys.exit(f"!! {artifact} still carries the development default ws://localhost:2567 - not shippable")
+has = b"casino-games-in-this-build" in blob
+if has != (casino == "1"):
+    sys.exit(f"!! {artifact} {'carries' if has else 'lacks'} the casino games, and EXPO_PUBLIC_CASINO={casino} asked for the opposite - not shippable")
+print(f"   {artifact}: the casino games are {'in' if has else 'left out'}, as asked")
 note = " (colyseus.js's own unused default is in there too, as always)" if b"ws://127.0.0.1:2567" in blob else ""
 print(f"   {artifact}: carries {wanted}, no development default{note}")
 PY

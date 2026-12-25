@@ -5,9 +5,9 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { Lang } from '@belot/i18n';
 import type { AnyGame, ViewOf } from '@belot/game-core';
 import { OSMICE } from '@belot/games-osmice';
-import { BACCARAT } from '@belot/games-baccarat';
-import { BLACKJACK } from '@belot/games-blackjack';
-import { HOLDEM } from '@belot/games-holdem';
+import type { BACCARAT } from '@belot/games-baccarat';
+import type { BLACKJACK } from '@belot/games-blackjack';
+import type { HOLDEM } from '@belot/games-holdem';
 import { chipBalance, isoDay, refillChips } from '@belot/progression';
 import { useNetSession, type NetHow, type NetPlayer, type NetSession, type NetTrouble } from './useNetSession';
 import { playerKey, shownName, strangersAt } from './players';
@@ -24,10 +24,7 @@ import { useMotionPolicy } from '../anim/useMotionPolicy';
 import type { LocalSession } from './useLocalSession';
 import { eventGate, type SessionSource } from './source';
 import { OsmiceTable } from './osmice/OsmiceGame';
-import { CasinoScreen } from './casino/CasinoScreen';
-import { BaccaratTable } from './casino/BaccaratGame';
-import { BlackjackTable } from './casino/BlackjackGame';
-import { HoldemTable } from './casino/HoldemGame';
+import { CASINO } from './casino';
 import type { Person } from './casino/people';
 import type { OtherGame } from '../home/MoreGames';
 import { AVATAR_IDS } from '../avatarIds';
@@ -59,13 +56,13 @@ const ROOMS: Record<OtherGame, string> = {
   holdem: 'holdem',
 };
 const CASINO_STACK: Record<Exclude<OtherGame, 'osmice'>, number> = {
-  baccarat: BACCARAT.defaultConfig.startingStack,
-  blackjack: BLACKJACK.defaultConfig.startingStack,
-  holdem: HOLDEM.defaultConfig.startingStack,
+  baccarat: CASINO?.BACCARAT.defaultConfig.startingStack ?? 0,
+  blackjack: CASINO?.BLACKJACK.defaultConfig.startingStack ?? 0,
+  holdem: CASINO?.HOLDEM.defaultConfig.startingStack ?? 0,
 };
 
 /** Every game this screen can seat a player at: what a join by code says it can play. */
-const ONLINE_GAMES = Object.keys(ROOMS) as OtherGame[];
+const ONLINE_GAMES = (Object.keys(ROOMS) as OtherGame[]).filter((g) => CASINO !== null || g === 'osmice');
 
 /**
  * Can the balance cover a seat at this game's table? Asked once, before the
@@ -545,6 +542,9 @@ function Connected({
       </View>
     );
   }
+  // Never sent to a build without them: the room asks what an app can play.
+  if (!CASINO) return null;
+  const { CasinoScreen, HoldemTable, BlackjackTable, BaccaratTable } = CASINO;
   const title = gameName(lang, game);
   return (
     <View style={styles.fill}>
