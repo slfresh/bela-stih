@@ -1,0 +1,7 @@
+# These run on, or are read by, Linux: a checkout on Windows must not give them CRLF.
+# deploy-server.sh sends part of itself to the server's bash, which takes "\r" for text.
+*.sh text eol=lf
+Dockerfile text eol=lf
+Caddyfile text eol=lf
+deploy/docker-compose.yml text eol=lf
+.dockerignore text eol=lf

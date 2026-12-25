@@ -129,6 +129,15 @@ describe('a deploy whose build fails', () => {
   });
 });
 
+describe('what the Linux box is sent', () => {
+  it('has Linux line ends, also from a checkout on Windows', () => {
+    // As the files are on this disk: the deploy sends these, not what git has stored.
+    for (const f of [...readdirSync(join(ROOT, 'scripts')).filter((x) => x.endsWith('.sh')).map((x) => `scripts/${x}`), 'apps/server/Dockerfile', 'deploy/docker-compose.yml', 'deploy/Caddyfile']) {
+      expect(readFileSync(join(ROOT, f), 'utf8').includes('\r'), f).toBe(false);
+    }
+  });
+});
+
 describe('the server smokes', () => {
   it('each have an npm script', () => {
     const scripts = Object.values(JSON.parse(read('apps/server/package.json')).scripts as Record<string, string>);
