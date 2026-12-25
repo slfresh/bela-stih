@@ -134,15 +134,16 @@ describe('a screen reader at the new tables', () => {
   it('reaches nothing under an open sheet: the table steps out, and is never flattened', () => {
     const layers = (f: string) => parse(f).elements.filter((e) => e.tag === 'View' && e.attrs['aria-hidden'] !== undefined);
     const casino = layers('casino/CasinoScreen.tsx');
-    // The table, and the result sheet, which can come up under an open leave question.
-    expect(casino.map((e) => [e.attrs['aria-hidden'], e.attrs.collapsable])).toEqual([['finished !== null || confirmLeave', 'false'], ['confirmLeave', 'false']]);
-    // Online, both kinds of table under the hold panel.
-    expect(layers('OnlineTable.tsx').map((e) => [e.attrs['aria-hidden'], e.attrs.collapsable])).toEqual([['held', 'false'], ['held', 'false']]);
+    // The table, the result sheet, which can come up under an open leave question, and the hold panel.
+    expect(casino.map((e) => [e.attrs['aria-hidden'], e.attrs.collapsable])).toEqual([['finished !== null || held || confirmLeave', 'false'], ['held || confirmLeave', 'false'], ['confirmLeave', 'false']]);
+    // The last is the hold panel's: online, each table draws it over itself, and it steps out under the leave question.
+    expect(layers('OnlineTable.tsx')).toEqual([]);
     // Home, under a game's rules.
     expect(layers('../HomeScreen.tsx').map((e) => [e.attrs['aria-hidden'], e.attrs.collapsable])).toEqual([['rulesFor !== null', 'false']]);
     const osmice = layers('osmice/OsmiceGame.tsx');
-    // The header, the table, the colour picker and the round's sheet.
-    expect(osmice.map((e) => e.attrs['aria-hidden'])).toEqual(['confirmLeave', 'sheetUp || confirmLeave', 'confirmLeave', 'confirmLeave']);
+    // The header, the table, the colour picker, the round's sheet and the hold panel.
+    expect(osmice.map((e) => e.attrs['aria-hidden'])).toEqual(['covered', 'sheetUp || covered', 'covered', 'covered', 'confirmLeave']);
+    expect(src('osmice/OsmiceGame.tsx')).toMatch(/const covered = overlay !== null \|\| confirmLeave;/);
     for (const e of osmice) expect(e.attrs.collapsable).toBe('false');
     expect(src('osmice/OsmiceGame.tsx')).toMatch(/const sheetUp = wildFor !== null \|\| game\.roundOver \|\| game\.matchOver;/);
   });
@@ -156,6 +157,14 @@ describe('text on the new tables', () => {
       const buttons = parse(f).elements.filter((e) => e.tag === 'Button' && !e.attrs.maxFontSizeMultiplier && f !== 'OnlineOverlay.tsx');
       expect(buttons, f).toEqual([]);
     }
+  });
+});
+
+describe('turning the phone', () => {
+  it('makes a new box for the sideways column, never the upright one turned into it (seen on the phone: the hand went off the screen)', () => {
+    const read = (f: string) => readFileSync(join(__dirname, '../src/games', f), 'utf8');
+    expect(read('osmice/OsmiceGame.tsx')).toContain('<View key="side" style={styles.main}>');
+    expect(read('casino/BlackjackGame.tsx')).toMatch(/<View key="side" style=\{styles\.wide\}>[^]*<View key="upright" style=\{styles\.tall\}>/);
   });
 });
 

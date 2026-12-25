@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -16,6 +16,7 @@ import { Button } from '../../ui/Button';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { Coin, Star } from '../../ui/icons';
 import { clearBackGuard, setBackGuard } from '../../ui/backGuard';
+import { useLeaveWarning } from '../../ui/webBack';
 import { PressScale } from '../../ui/PressScale';
 import { room } from '../../cosmetics';
 import { playSfx } from '../../audio';
@@ -145,6 +146,7 @@ export function OsmiceTable({
   people,
   source,
   onExit,
+  overlay = null,
 }: {
   settings: Settings;
   players: number;
@@ -152,6 +154,8 @@ export function OsmiceTable({
   people: Person[];
   source: SessionSource<typeof OSMICE>;
   onExit: () => void;
+  /** Over the whole table while it stands still online, under the leave question: as at a casino table (CasinoScreen). */
+  overlay?: ((askLeave: () => void) => ReactNode) | null;
 }) {
   // The screen stays on at a table, as at Bela's; not on the web (see OfflineGame).
   // The platform never changes at runtime, so the hook order is stable.
@@ -276,6 +280,9 @@ export function OsmiceTable({
   useEffect(() => {
     if (!game.myTurn && wildFor) setWildFor(null);
   }, [game.myTurn, wildFor]);
+
+  // On the web, closing the tab or reloading mid-match asks first, as at Bela.
+  useLeaveWarning(!game.matchOver);
 
   // Leaving mid-match asks first, from the back button too. Back closes what
   // is open over the table first: the leave question, then the colour picker.
@@ -533,16 +540,17 @@ export function OsmiceTable({
   );
 
   // What a screen reader may reach: under a sheet only the header above it, and
-  // under the leave question nothing else at all. Hidden outright, because
+  // under the hold panel or the leave question nothing else at all. Hidden outright, because
   // accessibilityViewIsModal does nothing on Android or the web.
   const sheetUp = wildFor !== null || game.roundOver || game.matchOver;
+  const covered = overlay !== null || confirmLeave;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: ground.page }]}>
       {/* header, and the online strip under it */}
       <View
         collapsable={false}
-        aria-hidden={confirmLeave}
+        aria-hidden={covered}
         onLayout={(e) => {
           const { y, height } = e.nativeEvent.layout;
           setHeaderBottom(Math.round(y + height));
@@ -551,19 +559,23 @@ export function OsmiceTable({
         <View style={styles.header}>
           <Button maxFontSizeMultiplier={1.3} label={lang.s.ui.leaveTable} testID="leave" compact onPress={leave} />
           <Text style={styles.title} maxFontSizeMultiplier={1.3}>{t.name}</Text>
+          <TableBanner inRow />
           <Text style={styles.target} maxFontSizeMultiplier={1.3}>{t.target(view.matchTarget)}</Text>
         </View>
         <TableBanner />
       </View>
 
-      <View collapsable={false} aria-hidden={sheetUp || confirmLeave} style={[styles.body, landscape && styles.bodyLand]} onLayout={measure(setArea)}>
+      <View collapsable={false} aria-hidden={sheetUp || covered} style={[styles.body, landscape && styles.bodyLand]} onLayout={measure(setArea)}>
         {landscape ? (
           <>
             {/* the others down the side, where the felt cannot cover them */}
             <ScrollView style={[styles.sideRail, { width: sideW }]} contentContainerStyle={styles.side}>
               {opponents}
             </ScrollView>
-            <View style={styles.main}>
+            {/* Keyed, so turning the phone makes a new box. Without it React turned the upright
+                middle, in this same place, into this column, and on Android the pile inside kept
+                a height from before the turn: the hand went off the bottom of the screen. */}
+            <View key="side" style={styles.main}>
               {felt}
               {mine}
             </View>
@@ -579,7 +591,7 @@ export function OsmiceTable({
 
       {/* a wild's colour */}
       {wildFor ? (
-        <View collapsable={false} aria-hidden={confirmLeave} style={[styles.scrim, { top: headerBottom }]}>
+        <View collapsable={false} aria-hidden={covered} style={[styles.scrim, { top: headerBottom }]}>
           <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={[styles.sheet, { backgroundColor: ground.page }]}>
             <Text style={styles.sheetTitle} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{t.pickColour}</Text>
             <View style={styles.colourPick}>
@@ -603,7 +615,7 @@ export function OsmiceTable({
         // stacked over the award and the button. So it goes wide instead, the
         // scores on the left and the award and buttons beside them, and every
         // player's row is in view without a scroll.
-        <View collapsable={false} aria-hidden={confirmLeave} style={[styles.scrim, landscape && styles.scrimLand, { top: headerBottom }]}>
+        <View collapsable={false} aria-hidden={covered} style={[styles.scrim, landscape && styles.scrimLand, { top: headerBottom }]}>
           <Animated.View
             entering={reduced ? undefined : FadeInDown.duration(200)}
             style={[styles.sheet, styles.sheetTall, landscape && styles.sheetWide, { backgroundColor: ground.page }]}
@@ -647,6 +659,13 @@ export function OsmiceTable({
               </View>
             </View>
           </Animated.View>
+        </View>
+      ) : null}
+
+      {/* The table standing still, over everything but the leave question. */}
+      {overlay ? (
+        <View collapsable={false} style={StyleSheet.absoluteFill} aria-hidden={confirmLeave}>
+          {overlay(leave)}
         </View>
       ) : null}
 

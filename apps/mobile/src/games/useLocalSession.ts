@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Session, makeRng, type ActionOf, type AnyGame, type BotLevel, type ConfigOf, type EventOf, type Rng, type ViewOf } from '@belot/game-core';
+import { isChipTap, useSecondTap } from './secondTap';
 
 /**
  * One local game of anything in the app against the bots.
@@ -126,25 +127,30 @@ export function useLocalSession<D extends AnyGame>(def: D, opts: LocalSessionOpt
     return () => clearTimeout(h);
   }, [tick, session, def, botRng, opts.botLevel, mySeat, settle]);
 
+  const tap = useSecondTap();
   const submit = useCallback(
     (action: ActionOf<D>): boolean => {
       if (!session.actors().includes(mySeat)) return false;
+      const chip = isChipTap((session.view(mySeat) as { phase?: string }).phase ?? '', action);
+      if (!chip && tap.tooSoon()) return false;
       try {
         session.submit(action);
       } catch {
         return false;
       }
+      if (!chip) tap.moved();
       settle();
       return true;
     },
-    [session, mySeat, settle],
+    [session, mySeat, settle, tap],
   );
 
   const nextRound = useCallback(() => {
-    if (!session.roundOver() || session.matchOver()) return;
+    if (!session.roundOver() || session.matchOver() || tap.tooSoon()) return;
+    tap.moved();
     session.startNextRound();
     settle();
-  }, [session, settle]);
+  }, [session, settle, tap]);
 
   const newMatch = useCallback(() => {
     if (!session.matchOver()) return;

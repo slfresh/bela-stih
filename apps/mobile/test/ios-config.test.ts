@@ -151,9 +151,14 @@ describe('the platform branches', () => {
     expect(constants).toContain(`AudioQuality["LOW"] = ${quality}]`);
   });
 
-  it('the screens with a text field keep it clear of the iOS keyboard', () => {
+  it('the screens with a text field keep it clear of the keyboard, on both platforms', () => {
+    const scroll = read('src/ui/KeyboardScroll.tsx');
+    // iOS does it itself; on Android the keyboard lies over an edge-to-edge app, so the scroll makes the room.
+    expect(scroll).toMatch(/keyboardShouldPersistTaps="handled"\s*\n\s*automaticallyAdjustKeyboardInsets/);
+    expect(scroll).toMatch(/Keyboard\.addListener\('keyboardDidShow'/);
+    expect(scroll).toMatch(/Keyboard\.addListener\('keyboardDidHide'/);
     for (const f of ['src/HomeScreen.tsx', 'src/screens/common.tsx']) {
-      expect(read(f), f).toMatch(/keyboardShouldPersistTaps="handled"\s*\n\s*automaticallyAdjustKeyboardInsets/);
+      expect(read(f), f).toMatch(/<KeyboardScroll contentContainerStyle=\{styles\.scroll\}>/);
     }
   });
 

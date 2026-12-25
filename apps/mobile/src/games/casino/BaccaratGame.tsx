@@ -76,6 +76,10 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
   // footer upright, and up over the header on its side. Everything a step
   // down, so the spots and the chips are both whole without a scroll.
   const short = height < 700;
+  // A phone on its side has the least height of all: the note on the bet goes
+  // up beside my name and the two amounts on a spot share a line, or the
+  // amounts went under the footer.
+  const sideways = landscape && short;
   const [chip, setChip] = useState(25);
 
   // What the person has on the table this coup, from their own events: the
@@ -380,10 +384,15 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
             >
               <Text style={styles.spotName} maxFontSizeMultiplier={1.3}>{label[spot]}</Text>
               <Text style={styles.spotPays} maxFontSizeMultiplier={1.3}>{atLimit ? c.limit(v.maxBet) : pays}</Text>
-              <View style={[styles.spotPile, short && styles.spotPileShort]}>
-                <ChipPile amount={onSpot} size={short ? 18 : 26} />
+              <View style={[styles.spotPile, short && styles.spotPileShort, sideways && styles.spotPileSide]}>
+                <ChipPile amount={onSpot} size={sideways ? 14 : short ? 18 : 26} />
+                {sideways && betting && all > mine[spot] ? (
+                  <Text style={[styles.spotAll, num]} maxFontSizeMultiplier={1.3}>
+                    {all}
+                  </Text>
+                ) : null}
               </View>
-              {betting && all > mine[spot] ? (
+              {sideways ? null : betting && all > mine[spot] ? (
                 <Text style={[styles.spotAll, num]} maxFontSizeMultiplier={1.3}>
                   {all}
                 </Text>
@@ -405,14 +414,15 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
         <Text style={styles.meName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {people[me]!.name}
         </Text>
+        {betting && sideways && !allDown ? <Text style={[styles.chipNote, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{c.chipAndBet(chip, placed)}</Text> : null}
         <Text style={[styles.meStack, num]} maxFontSizeMultiplier={1.3}>{table.out[me] ? c.out : c.balance(table.stacks[me]!)}</Text>
       </View>
       {/* One height for betting and the result alike. */}
-      <View style={[styles.controls, short && styles.controlsShort]}>
+      <View style={[styles.controls, short && styles.controlsShort, sideways && styles.controlsSide]}>
         {betting ? (
           <>
             <ChipRow chips={v.chips} canAdd={(x) => x <= myStack} onAdd={setChip} selected={chip} label={c.chip} />
-            <Text style={[styles.chipNote, num]} maxFontSizeMultiplier={1.3}>{allDown ? c.allDown : c.chipAndBet(chip, placed)}</Text>
+            {sideways && !allDown ? null : <Text style={[styles.chipNote, num]} maxFontSizeMultiplier={1.3}>{allDown ? c.allDown : c.chipAndBet(chip, placed)}</Text>}
             <View style={styles.buttons}>
               <Button maxFontSizeMultiplier={1.3} label={c.clear} testID="clear" onPress={() => game.submit({ type: 'CLEAR', seat: me })} disabled={placed === 0} />
               {/* Nothing down is a coup sat out: the same "no more bets", said plainly. */}
@@ -509,6 +519,7 @@ const styles = StyleSheet.create({
   spotShort: { minHeight: 0, paddingVertical: space.xs, gap: 2 },
   spotPile: { height: 46, justifyContent: 'center' },
   spotPileShort: { height: 34 },
+  spotPileSide: { height: 30, flexDirection: 'row', alignItems: 'center', gap: space.sm },
   spotAll: { ...type.caption, color: ink.lo },
   spotAllRoom: { height: type.caption.lineHeight },
   footer: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.md, gap: space.sm, borderTopWidth: 1, borderTopColor: stroke.hair, backgroundColor: surface.sunk },
@@ -518,6 +529,7 @@ const styles = StyleSheet.create({
   meStack: { ...type.sub, color: ink.hi },
   controls: { minHeight: 140, justifyContent: 'center', gap: space.sm },
   controlsShort: { minHeight: 126, gap: space.xs },
+  controlsSide: { minHeight: 104 },
   chipNote: { ...type.caption, color: ink.mid, textAlign: 'center' },
   buttons: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: space.md },
   net: { ...type.h3, color: ink.hi, textAlign: 'center' },

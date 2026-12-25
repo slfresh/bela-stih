@@ -446,11 +446,17 @@ function Connected({
     );
   }
 
-  // Over whichever table is drawn: a table standing still, reconnecting. Under
-  // it the table steps out for a screen reader, as under its own sheets.
+  // Over whichever table is drawn: a table standing still, reconnecting. The
+  // table draws it itself, so that its leave question comes over it (Back asks
+  // it here too), and steps out under it for a screen reader, as under its own
+  // sheets.
   const held = net.reconnecting || net.hold !== null;
   const nameOf = (seat: number) => people[seat]?.name ?? '';
-  const overlay = <OnlineOverlay net={net} lang={lang} nameOf={nameOf} onLeave={leave} ground={roomStyle().page} reduced={reduced} />;
+  const overlay = held
+    ? (askLeave: () => void) => (
+        <OnlineOverlay net={net} lang={lang} nameOf={nameOf} onLeave={leave} onAskLeave={askLeave} ground={roomStyle().page} reduced={reduced} />
+      )
+    : null;
   // In the strip under the table's header: my clock, the next round, the
   // rematch votes, and at its end the way to hide, block or report somebody
   // (the tables draw names, not buttons).
@@ -489,12 +495,9 @@ function Connected({
   if (game === 'osmice') {
     return (
       <View style={styles.fill}>
-        <View collapsable={false} style={styles.fill} aria-hidden={held}>
-          <TableBannerProvider value={banner}>
-            <OsmiceTable settings={settings} players={seats} me={mySeat} people={people} source={sourceFor<typeof OSMICE>()} onExit={leave} />
-          </TableBannerProvider>
-        </View>
-        {overlay}
+        <TableBannerProvider value={banner}>
+          <OsmiceTable settings={settings} players={seats} me={mySeat} people={people} source={sourceFor<typeof OSMICE>()} onExit={leave} overlay={overlay} />
+        </TableBannerProvider>
         {playerSheet}
       </View>
     );
@@ -502,22 +505,19 @@ function Connected({
   const title = gameName(lang, game);
   return (
     <View style={styles.fill}>
-      <View collapsable={false} style={styles.fill} aria-hidden={held}>
-        <TableBannerProvider value={banner}>
-          <CasinoScreen settings={settings} tableStack={CASINO_STACK[game]} minimum={CASINO_STACK[game]} title={title} onExit={leave} online>
-            {(p) =>
-              game === 'holdem' ? (
-                <HoldemTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof HOLDEM>()} />
-              ) : game === 'blackjack' ? (
-                <BlackjackTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BLACKJACK>()} />
-              ) : (
-                <BaccaratTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BACCARAT>()} />
-              )
-            }
-          </CasinoScreen>
-        </TableBannerProvider>
-      </View>
-      {overlay}
+      <TableBannerProvider value={banner}>
+        <CasinoScreen settings={settings} tableStack={CASINO_STACK[game]} minimum={CASINO_STACK[game]} title={title} onExit={leave} online overlay={overlay} closedByServer={net.closedByServer}>
+          {(p) =>
+            game === 'holdem' ? (
+              <HoldemTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof HOLDEM>()} />
+            ) : game === 'blackjack' ? (
+              <BlackjackTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BLACKJACK>()} />
+            ) : (
+              <BaccaratTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BACCARAT>()} />
+            )
+          }
+        </CasinoScreen>
+      </TableBannerProvider>
       {playerSheet}
     </View>
   );

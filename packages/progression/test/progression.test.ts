@@ -662,16 +662,16 @@ describe('play-money chips', () => {
     const { chipBalance, buyIn, cashOut, refillChips, CHIPS_FLOOR, emptyProfile } = await import('@belot/progression');
     let p = emptyProfile();
     expect(chipBalance(p)).toBe(CHIPS_FLOOR);
-    p = buyIn(p, 1500)!;
+    p = buyIn(p, 1500, 'seat')!;
     expect(chipBalance(p)).toBe(CHIPS_FLOOR - 1500);
-    expect(buyIn(p, 600)).toBeNull();
-    p = cashOut(p, 100);
+    expect(buyIn(p, 600, 'seat')).toBeNull();
+    p = cashOut(p, 100, 'seat');
     expect(chipBalance(p)).toBe(600);
     const r = refillChips(p, '2026-11-02');
     expect(r.added).toBe(CHIPS_FLOOR - 600);
-    p = buyIn(r.profile, 2000)!;
+    p = buyIn(r.profile, 2000, 'seat')!;
     // Lost the lot and stood up with nothing.
-    p = cashOut(p, 0);
+    p = cashOut(p, 0, 'seat');
     // The same day: no second top-up.
     expect(refillChips(p, '2026-11-02').added).toBe(0);
     expect(refillChips(p, '2026-11-03').added).toBe(CHIPS_FLOOR);
@@ -679,14 +679,14 @@ describe('play-money chips', () => {
 
   it('hold what is in front of the player at a table, and give it back on standing up', async () => {
     const { chipBalance, chipsAtTable, buyIn, holdAtTable, cashOut, emptyProfile } = await import('@belot/progression');
-    let p = buyIn(emptyProfile(), 1000)!;
+    let p = buyIn(emptyProfile(), 1000, 'seat')!;
     expect(chipBalance(p)).toBe(1000);
     expect(chipsAtTable(p)).toBe(1000);
-    p = holdAtTable(p, 1350);
+    p = holdAtTable(p, 1350, 'seat');
     // Holding is not a cash-out: the balance does not move.
     expect(chipBalance(p)).toBe(1000);
     expect(chipsAtTable(p)).toBe(1350);
-    p = cashOut(p, 1350);
+    p = cashOut(p, 1350, 'seat');
     expect(chipBalance(p)).toBe(2350);
     expect(chipsAtTable(p)).toBe(0);
   });
@@ -695,8 +695,8 @@ describe('play-money chips', () => {
     const { chipBalance, chipsAtTable, buyIn, holdAtTable, refillChips, CHIPS_FLOOR, emptyProfile } = await import('@belot/progression');
     // Already topped up today, sat down with 1500 of 2000 and won to 2500, then the app was swiped away.
     let p = refillChips(emptyProfile(), '2026-11-02').profile;
-    p = buyIn(p, 1500)!;
-    p = holdAtTable(p, 2500);
+    p = buyIn(p, 1500, 'seat')!;
+    p = holdAtTable(p, 2500, 'seat');
     const r = refillChips(p, '2026-11-02');
     expect(r.added).toBe(0);
     expect(chipBalance(r.profile)).toBe(CHIPS_FLOOR - 1500 + 2500);
@@ -708,20 +708,55 @@ describe('play-money chips', () => {
   it('count chips left at a table towards the floor before topping up', async () => {
     const { chipBalance, buyIn, holdAtTable, refillChips, CHIPS_FLOOR, emptyProfile } = await import('@belot/progression');
     // Sat down with everything yesterday and lost some: 1200 left at the table, 0 on the balance.
-    let p = buyIn(emptyProfile(), CHIPS_FLOOR)!;
-    p = holdAtTable(p, 1200);
+    let p = buyIn(emptyProfile(), CHIPS_FLOOR, 'seat')!;
+    p = holdAtTable(p, 1200, 'seat');
     const r = refillChips(p, '2026-11-03');
     // The 1200 come back first; the top-up only makes up the rest of the floor.
     expect(r.added).toBe(CHIPS_FLOOR - 1200);
     expect(chipBalance(r.profile)).toBe(CHIPS_FLOOR);
   });
 
+  it('belong to one seat: settled by another tab, that seat holds and is paid nothing more', async () => {
+    const { chipBalance, chipsAtTable, buyIn, holdAtTable, cashOut, refillChips, emptyProfile } = await import('@belot/progression');
+    let p = buyIn(refillChips(emptyProfile(), '2026-11-02').profile, 1000, 'tab A')!;
+    // The other tab opens, and takes them for chips left by a crash.
+    p = refillChips(p, '2026-11-02').profile;
+    expect(p.chips).toEqual({ balance: 2000, refillDay: null });
+    expect(holdAtTable(p, 1000, 'tab A')).toBe(p);
+    expect(cashOut(p, 1000, 'tab A')).toBe(p);
+    // Nor may it touch the chips of the seat the other tab then takes.
+    p = buyIn(p, 500, 'tab B')!;
+    expect(holdAtTable(p, 9999, 'tab A')).toBe(p);
+    expect(cashOut(p, 9999, 'tab A')).toBe(p);
+    p = cashOut(holdAtTable(p, 700, 'tab B'), 700, 'tab B');
+    expect([chipBalance(p), chipsAtTable(p)]).toEqual([2200, 0]);
+    // Paid once.
+    expect(cashOut(p, 700, 'tab B')).toBe(p);
+  });
+
+  it('left by a seat nobody settled go back on the balance when another sits down', async () => {
+    const { chipsAtTable, buyIn, emptyProfile } = await import('@belot/progression');
+    const p = buyIn(buyIn(emptyProfile(), 1000, 'tab A')!, 600, 'tab B')!;
+    expect(p.chips!.balance + chipsAtTable(p)).toBe(2000);
+    expect(p.chips).toMatchObject({ balance: 1400, atTable: 600, seat: 'tab B' });
+  });
+
+  it('saved by an app from before the seats had ids still settle, once', async () => {
+    const { chipBalance, holdAtTable, refillChips, migrateProfile } = await import('@belot/progression');
+    const old = migrateProfile({ version: 2, chips: { balance: 500, refillDay: '2026-11-02', atTable: 1700 } });
+    expect(holdAtTable(old, 5000, 'seat')).toBe(old);
+    const p = refillChips(old, '2026-11-02').profile;
+    expect(chipBalance(p)).toBe(2200);
+    expect(p.chips!.atTable).toBeUndefined();
+    expect(chipBalance(refillChips(p, '2026-11-02').profile)).toBe(2200);
+  });
+
   it('never touch coins, and coins never touch them', async () => {
     const { buyIn, cashOut, refillChips, applyRoundOutcome, emptyProfile } = await import('@belot/progression');
     let p = emptyProfile();
     const coins = p.coins;
-    p = buyIn(p, 500)!;
-    p = cashOut(p, 9999);
+    p = buyIn(p, 500, 'seat')!;
+    p = cashOut(p, 9999, 'seat');
     p = refillChips(p, '2026-01-01').profile;
     expect(p.coins).toBe(coins);
     const chips = p.chips;

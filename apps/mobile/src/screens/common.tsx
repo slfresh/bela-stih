@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { room } from '../cosmetics';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardScroll } from '../ui/KeyboardScroll';
 import { PressScale } from '../ui/PressScale';
 import { Chevron } from '../ui/icons';
 import { font, theme } from '../theme';
@@ -39,15 +40,8 @@ export function ScreenShell({
         <Text style={styles.title}>{title}</Text>
         <View style={styles.backButton} />
       </View>
-      {/* iOS: the nickname field scrolls clear of the keyboard, and a tap on a
-          button while it is up presses the button (no-ops on Android and the web). */}
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        {children}
-      </ScrollView>
+      {/* The nickname field stays clear of the keyboard. */}
+      <KeyboardScroll contentContainerStyle={styles.scroll}>{children}</KeyboardScroll>
       {overlay}
     </SafeAreaView>
   );

@@ -123,9 +123,13 @@ export default function App() {
     setVoiceVolume(settings.voiceVolume);
   }, [settings.sound, settings.haptics, settings.hapticStrength, settings.volume, settings.voiceVolume]);
 
+  // Nothing in the menus moves casino chips, and on the web a table in another
+  // tab may have since this profile was read: the chips on disk are kept.
+  // Resetting everything comes here already saved, with its own fresh chips.
   const updateProfile = useCallback((p: PlayerProfile) => {
-    saveProfile(p);
-    setProfile(p);
+    const next = { ...p, chips: loadProfile().chips };
+    saveProfile(next);
+    setProfile(next);
   }, []);
 
   // Midnight at the menus: the quests roll over without a relaunch. In a game

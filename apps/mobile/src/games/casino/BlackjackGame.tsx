@@ -8,9 +8,11 @@ import { applyGameMatchOutcome, applyRoundOutcome } from '@belot/progression';
 import { useLocalSession } from '../useLocalSession';
 import { CasinoHeader, CasinoScreen, type TableProps } from './CasinoScreen';
 import { Card52View } from './Card52';
-import { ChipDisc, ChipPile, ChipRow } from './Chips';
+import { ChipDisc, ChipPile, ChipRow, topChip } from './Chips';
 import { tablePeople } from './people';
+import { blackjackRiding } from './riding';
 import { othersAfter } from '../source';
+import { useBannerHeight } from '../TableBanner';
 import type { TableSeats } from './CasinoScreen';
 import { Avatar } from '../../avatars';
 import { Button } from '../../ui/Button';
@@ -163,9 +165,11 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
 
   // What standing up now would really return: the stack, and a bet still in
   // the betting window. Once the cards are out, a hand in play is forfeit on
-  // leaving — busted or not — or walking away would be a free surrender.
+  // leaving — busted or not — or walking away would be a free surrender. Not
+  // when the server closes the table: then the hands still undecided come back.
   const chipsNow = myStack + v.bets[me]!;
-  useEffect(() => report(chipsNow), [chipsNow, report]);
+  const riding = blackjackRiding(myHands);
+  useEffect(() => report(chipsNow, chipsNow + riding), [chipsNow, riding, report]);
 
   // The match is over for the person at its last round, or as soon as they
   // cannot cover the minimum bet with nothing left in play: nothing would be
@@ -209,15 +213,16 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
       : // A phone on its side: the dealer's column holds every box in the one row its height has room for.
         Math.min(96, Math.floor(((win.width - 3 * space.md) / 2 - (perRow - 1) * space.sm) / perRow))
     : clamp(tablet ? 132 : 72, (contentW - (perRow - 1) * space.sm) / perRow, tablet ? 180 : 150);
-  const botW = landscape ? Math.round(tileW * 0.3) : clamp(29, Math.min((tileW - 2 * space.xs - 2) / 2.65, roomH * 0.05), 60);
+  const botW = landscape ? Math.round(tileW * (tablet ? 0.3 : 0.25)) : clamp(29, Math.min((tileW - 2 * space.xs - 2) / 2.65, roomH * 0.05), 60);
 
   // Every panel is as tall from the first chip as it will be in play: the
   // dealer's with room for its cards, my box and each bot's with room for a
   // hand, its total and its call (a bot's chips too). So a chip, the deal and
   // the payout fill places already there, and nothing on the table moves.
-  const botHandH = Math.round(botW * 1.5) + 3 * type.caption.lineHeight + 14 + 2 + 2 * 2;
+  // `snug` puts a hand's total and its call on one line (see below).
+  const botHandOf = (snug: boolean) => Math.round(botW * 1.5) + (snug ? 2 : 3) * type.caption.lineHeight + 14 + 2 + 2 * 2;
   // A bot's tile: its padding and border, the face, the stack and the hand.
-  const botTileH = 2 * space.xs + 2 + 22 + 2 + type.caption.lineHeight + 2 + botHandH;
+  const botTileOf = (snug: boolean) => 2 * space.xs + 2 + 22 + 2 + type.caption.lineHeight + 2 + botHandOf(snug);
 
   // Upright, the cards are as big as the room allows while the bar is at its
   // tallest, with the chips in it: a tall phone alone with the dealer gets
@@ -227,13 +232,22 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
   // Never wider than a split pair of hands can sit side by side.
   // A hand of mine past its cards: its padding and border, and the total and
   // the call under the cards with their gaps.
-  const handExtra = 2 * space.xs + 2 + 2 * 4 + 2 * type.h3.lineHeight;
+  const handExtraOf = (snug: boolean) => 2 * space.xs + 2 + (snug ? 4 + type.h3.lineHeight : 2 * (4 + type.h3.lineHeight));
   const dealerExtra = type.h3.lineHeight + space.xs + 2 * space.md + 2;
-  const boxExtra = 26 + space.sm + 2 * space.md + 2 + handExtra;
   const boxRows = others.length === 0 ? 0 : Math.ceil(others.length / perRow);
-  const rowsH = boxRows > 0 ? boxRows * botTileH + (boxRows - 1) * space.sm + space.md : 0;
+  const strip = useBannerHeight();
   // What is left for the cards themselves: my hand at 1.5 card widths tall, the dealer's at 0.9 of that.
-  const spare = win.height - TALL_CHROME - 3 * space.md - rowsH - dealerExtra - boxExtra;
+  const spareOf = (snug: boolean) => {
+    const boxExtra = 26 + space.sm + 2 * space.md + 2 + handExtraOf(snug);
+    const rowsH = boxRows > 0 ? boxRows * botTileOf(snug) + (boxRows - 1) * space.sm + 2 * space.xs + space.md : 0;
+    return win.height - TALL_CHROME - strip - 3 * space.md - rowsH - dealerExtra - boxExtra;
+  };
+  // Not even the smallest cards fit, as online on a common phone, where the
+  // clock's strip takes a line: then a hand's total and its call share one.
+  const snug = !landscape && spareOf(false) < 2.85 * 48;
+  const spare = spareOf(snug);
+  const handExtra = handExtraOf(snug);
+  const botHandH = botHandOf(snug);
   const myW = landscape ? clamp(36, roomH * 0.25, 100) : clamp(48, Math.min(spare / 2.85, contentW * 0.28), 140);
   const dealerW = landscape ? clamp(32, roomH * 0.2, 90) : Math.round(myW * 0.9);
 
@@ -256,16 +270,12 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
   const handRoom = (panelIn - space.lg * (pairs - 1)) / pairs - 2 * space.xs - 2 - space.sm - PILE_W;
   const botRoom = tileW - 2 * space.xs - 2;
 
-  // The room under the dealer upright, at its smallest: while the bar holds
-  // the chips. The boxes are spread over that much and no more, so the bar
-  // folding down to the moves at the deal leaves felt under my box rather
-  // than moving it. Measured again when the window changes. A full table on
-  // a small phone does not fit that room even with the smallest cards: there
-  // the boxes take the room the deal frees, so the other hands show.
-  const sizeKey = `${Math.round(win.width)}x${Math.round(win.height)}`;
-  const [under, setUnder] = useState<{ key: string; h: number } | null>(null);
-  const holdRoom = !landscape && spare >= 2.85 * 48;
-  const underH = holdRoom && under && under.key === sizeKey ? under.h : null;
+  // Upright, what the largest cards still leave free is spread between the
+  // boxes, reckoned with the bar at its tallest: so the bar folding down to
+  // the moves at the deal leaves felt under my box rather than moving it. Not
+  // measured from the screen: on Android the height of a bar still to come
+  // stuck, and my box lay under the chips (seen on the phone).
+  const spread = landscape ? 0 : clamp(0, (spare - 2.85 * myW) / (others.length > 0 ? 3 : 2), 60);
 
   const betting = v.phase === 'BETTING' && !v.ready[me];
   const playing = v.phase === 'PLAYING' && v.turn?.seat === me;
@@ -273,8 +283,11 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
   const net = myHands.reduce((a, h) => a + handNet(h, v.blackjackPays), 0);
   const dealerBust = v.dealerTotal !== null && v.dealerTotal > 21;
 
+  // A phone on its side: the dealer's title goes beside the cards, not over
+  // them, and the line saved is the other boxes' totals.
+  const beside = landscape && !tablet;
   const dealer = (
-    <View style={styles.dealer}>
+    <View style={[styles.dealer, beside && styles.dealerBeside]}>
       <Text style={[styles.dealerTitle, num, dealerBust && styles.bad]} maxFontSizeMultiplier={1.3}>
         {t.dealer}
         {v.dealerTotal !== null ? `  ${v.dealerTotal}` : ''}
@@ -305,7 +318,7 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
                 <View key={i} style={styles.miniHand}>
                   <Cards cards={h.cards} width={botW} room={botRoom} lang={lang} />
                   {/* On a phone on its side the total and the call share a line: under each other, the call fell below the bar. */}
-                  <View style={landscape && !tablet ? styles.miniLine : styles.miniHand}>
+                  <View style={snug || beside ? styles.miniLine : styles.miniHand}>
                     <Text style={[styles.mini, num, handValue(h.cards).total > 21 && styles.bad]} maxFontSizeMultiplier={1.3}>
                       {totalLabel(h, t)}
                     </Text>
@@ -314,12 +327,19 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
                         {call.text}
                       </Text>
                     ) : null}
+                    {/* And the bet beside the total: under it, its number was cut off by the bar. */}
+                    {beside && h.result === null ? (
+                      <View style={styles.miniBet}>
+                        <ChipDisc value={topChip(h.bet)} size={10} />
+                        <Text style={[styles.mini, num]} maxFontSizeMultiplier={1.3}>{h.bet}</Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
               );
             })}
             {/* Chips still riding: a paid hand's stake is already back in (or gone from) the stack. */}
-            <ChipPile amount={v.bets[seat]! + v.hands[seat]!.reduce((a, h) => a + (h.result === null ? h.bet : 0), 0)} size={14} />
+            <ChipPile amount={v.bets[seat]! + (beside ? 0 : v.hands[seat]!.reduce((a, h) => a + (h.result === null ? h.bet : 0), 0))} size={14} />
           </View>
         </View>
       ))}
@@ -355,10 +375,12 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
                     {/* Once paid, the stake is in the stack (or gone): only the net says how it went. */}
                     <ChipPile amount={h.result === null ? h.bet : 0} size={20} />
                   </View>
-                  <Text style={[styles.total, num, handValue(h.cards).total > 21 && styles.bad]} maxFontSizeMultiplier={1.3}>{totalLabel(h, t)}</Text>
-                  <Text style={[styles.call, call ? outcomeStyle(call.outcome) : null]} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3}>
-                    {call?.text ?? ''}
-                  </Text>
+                  <View style={snug ? styles.totalLine : styles.totalStack}>
+                    <Text style={[styles.total, num, handValue(h.cards).total > 21 && styles.bad]} maxFontSizeMultiplier={1.3}>{totalLabel(h, t)}</Text>
+                    <Text style={[styles.call, call ? outcomeStyle(call.outcome) : null]} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3}>
+                      {call?.text ?? ''}
+                    </Text>
+                  </View>
                 </View>
               );
             })}
@@ -411,7 +433,8 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
     >
       <CasinoHeader lang={lang} title={t.name} round={c.roundOf(v.roundNumber, v.rounds)} onLeave={leave} />
       {landscape ? (
-        <View style={styles.wide}>
+        // Keyed, both ways up, so turning the phone makes new boxes (see OsmiceTable).
+        <View key="side" style={styles.wide}>
           <View style={styles.left}>
             {dealer}
             <ScrollView style={styles.fill} contentContainerStyle={styles.othersScroll}>
@@ -422,26 +445,18 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
         </View>
       ) : (
         // The dealer pinned along the top, where its up-card never moves; the
-        // other boxes and mine spread evenly down the room under it. Only the
+        // other boxes and mine down the room under it (`spread`). Only the
         // other boxes scroll, and only when a full table outgrows it.
-        <View style={styles.tall}>
+        <View key="upright" style={styles.tall}>
           {dealer}
-          <View
-            style={styles.fill}
-            onLayout={(e) => {
-              const h = Math.round(e.nativeEvent.layout.height);
-              if (!under || under.key !== sizeKey || h < under.h) setUnder({ key: sizeKey, h });
-            }}
-          >
-            <View style={[styles.below, underH !== null ? { height: underH } : styles.fill]}>
-              {others.length > 0 ? (
-                // No scroll bar: on the web one would take its width from the row and drop the fourth box to a row of its own.
-                <ScrollView style={styles.othersTall} contentContainerStyle={styles.othersScroll} showsVerticalScrollIndicator={false}>
-                  {boxes}
-                </ScrollView>
-              ) : null}
-              {myBox}
-            </View>
+          <View style={[styles.below, { gap: space.md + spread, paddingTop: spread }]}>
+            {others.length > 0 ? (
+              // No scroll bar: on the web one would take its width from the row and drop the fourth box to a row of its own.
+              <ScrollView style={styles.othersTall} contentContainerStyle={styles.othersScroll} showsVerticalScrollIndicator={false}>
+                {boxes}
+              </ScrollView>
+            ) : null}
+            {myBox}
           </View>
         </View>
       )}
@@ -455,7 +470,7 @@ const outcomeStyle = (o: Outcome) => (o === 'good' ? styles.good : o === 'bad' ?
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   tall: { flex: 1, padding: space.md, gap: space.md },
-  below: { gap: space.md, justifyContent: 'space-evenly' },
+  below: { flex: 1 },
   othersTall: { flexGrow: 0, flexShrink: 1 },
   wide: { flex: 1, flexDirection: 'row', padding: space.md, gap: space.md },
   left: { flex: 1, flexBasis: 0 },
@@ -467,6 +482,7 @@ const styles = StyleSheet.create({
   mySlot: { alignSelf: 'stretch', gap: space.sm },
   miniSlot: { gap: 2 },
   dealer: { alignItems: 'center', gap: space.xs, padding: space.md, borderRadius: radius.md, backgroundColor: theme.felt, borderWidth: 1, borderColor: stroke.hair },
+  dealerBeside: { flexDirection: 'row', justifyContent: 'center', gap: space.lg, paddingVertical: space.sm },
   dealerTitle: { ...type.h3, color: ink.hi },
   seats: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
   seat: { alignItems: 'center', padding: space.xs, borderRadius: radius.md, backgroundColor: surface.panel, borderWidth: 1, borderColor: stroke.hair, gap: 2 },
@@ -476,6 +492,7 @@ const styles = StyleSheet.create({
   seatStack: { ...type.caption, color: ink.mid },
   miniHand: { alignItems: 'center' },
   miniLine: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: space.xs },
+  miniBet: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   mini: { ...type.caption, color: ink.hi },
   // A tile is as wide as its row allows and no wider: a long call ("Blackjack 3:2") wraps under the hand instead of widening it.
   miniCall: { ...type.caption, fontFamily: font.bold, textAlign: 'center', maxWidth: '100%' },
@@ -489,6 +506,8 @@ const styles = StyleSheet.create({
   hand: { alignItems: 'center', gap: 4, padding: space.xs, borderRadius: radius.sm, borderWidth: 1, borderColor: 'transparent' },
   handLive: { borderColor: signal.turn },
   handRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  totalStack: { alignItems: 'center', gap: 4 },
+  totalLine: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: space.sm },
   total: { ...type.h3, color: ink.hi },
   // The outcome is the news of the round: as loud as the total, in its colour.
   call: { ...type.h3, color: ink.mid, minHeight: 22 },

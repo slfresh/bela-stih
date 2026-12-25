@@ -9,6 +9,7 @@ import { APP_VERSION } from '../screens/common';
 import { installId, loadBlocked } from '../storage';
 import { blockedIds } from '../identity';
 import { joinOptions, openTable, type NetHow } from './netJoin';
+import { isChipTap, useSecondTap } from './secondTap';
 import type { LocalSession } from './useLocalSession';
 
 /**
@@ -103,6 +104,14 @@ export interface NetSession<D extends AnyGame> extends Omit<LocalSession<D>, 'vi
   rematchVotes: number[];
   /** The table standing still for a dropped friend (or a pause), if it is. */
   hold: NetHold | null;
+  /**
+   * The server itself closed the table while it was being played (a restart, a
+   * deploy): nobody left it, so a casino seat gets its undecided bets back.
+   * Never for any other way of losing the seat, 'gone' after a drop included:
+   * a player could bring those about to take back a bad hand. A ref, set
+   * before the table is taken down, so it can be read on the way out.
+   */
+  closedByServer: { readonly current: boolean };
   /** Host, before the start: fill the empty seats with bots and begin. */
   start(): void;
   /** Stop waiting for a dropped friend: a bot holds their cards until they are back. */
@@ -131,6 +140,8 @@ const SENT_AWAY_CODE = 4000;
  */
 const TABLE_HOLD_MS = 30 * 60_000;
 const LOBBY_HOLD_MS = 60_000;
+/** How long a move waits for its answer before the next may go: longer than any round trip that still plays. */
+const MOVE_ANSWER_MS = 2000;
 
 export function useNetSession<D extends AnyGame>(
   roomName: string,
@@ -161,6 +172,13 @@ export function useNetSession<D extends AnyGame>(
   // leaves on purpose, which also stops a retry loop in flight.
   const tokenRef = useRef<string | null>(null);
   const reconnectRef = useRef<() => void>(() => {});
+  const closedByServer = useRef(false);
+  // When the move now on its way was sent, until the room answers it. The view
+  // on screen is from before it, so a second tap would be played against
+  // whatever comes next: a raise on a flop nobody has shown yet, a second card.
+  const sentAt = useRef<number | null>(null);
+  // And on a good line the answer is back before the second tap (secondTap.ts).
+  const tap = useSecondTap();
 
   useEffect(() => {
     let alive = true;
@@ -179,10 +197,12 @@ export function useNetSession<D extends AnyGame>(
 
     const attach = (room: Room) => {
       roomRef.current = room;
+      sentAt.current = null;
       tokenRef.current = room.reconnectionToken;
       setCode(room.roomId);
       // Views first: a client must know its own seat before the event stream arrives.
       room.onMessage('view', (m: { seat: number; view: ViewOf<D> | null }) => {
+        sentAt.current = null;
         setSeat(m.seat);
         viewRef.current = m.view;
         setView(m.view);
@@ -209,17 +229,22 @@ export function useNetSession<D extends AnyGame>(
         const v = viewRef.current;
         if (v) for (const e of m.events) onEventRef.current?.(e as EventOf<D>, v);
       });
-      room.onMessage('error', (m: { reason?: string }) => setError(m.reason ?? 'error'));
+      room.onMessage('error', (m: { reason?: string }) => {
+        sentAt.current = null;
+        setError(m.reason ?? 'error');
+      });
       room.onMessage('*', () => {});
       room.onLeave((closeCode) => {
         if (roomRef.current !== room) return; // we left on purpose
         roomRef.current = null;
+        sentAt.current = null;
         if (!alive) return;
         // Sent away by the room itself: nothing to walk back into. Joining,
         // that is a full table turning the last joiner out; once seated, it is
         // the room closing on everybody (a server shutting down for a deploy
         // closes its rooms this way), so the table is gone.
         if (closeCode === SENT_AWAY_CODE) {
+          closedByServer.current = statusRef.current === 'playing';
           if (statusRef.current === 'finished') tokenRef.current = null;
           else fail(statusRef.current === 'connecting' ? 'tableClosed' : 'gone');
           return;
@@ -343,11 +368,25 @@ export function useNetSession<D extends AnyGame>(
     winners: null,
     submit: (action: ActionOf<D>) => {
       if (!myTurn || !roomRef.current) return false;
+      // One move per decision: the next waits for this one's answer, or for so
+      // long that the answer must be lost (a clock set back counts as long).
+      const waited = sentAt.current === null ? null : Date.now() - sentAt.current;
+      if (waited !== null && waited >= 0 && waited < MOVE_ANSWER_MS) return false;
+      // Chips in a betting window go out as they are tapped; "no more bets" ends it, and is a move like any other.
+      if (!isChipTap(phase, action)) {
+        if (tap.tooSoon()) return false;
+        tap.moved();
+        sentAt.current = Date.now();
+      }
       send('move', { action });
       return true;
     },
     // Online, the next round is a vote: it starts when everyone is ready, or on its own clock.
-    nextRound: () => send('next'),
+    nextRound: () => {
+      if (tap.tooSoon()) return;
+      tap.moved();
+      send('next');
+    },
     newMatch: () => send('rematch'),
     status,
     trouble,
@@ -366,6 +405,7 @@ export function useNetSession<D extends AnyGame>(
     nextVotes: msg?.nextVotes ?? [],
     rematchVotes: msg?.rematchVotes ?? [],
     hold,
+    closedByServer,
     start: () => send('start'),
     playOn: () => send('playOn'),
     resume: () => send('resume'),

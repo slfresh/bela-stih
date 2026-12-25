@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { room } from './cosmetics';
-import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Lang } from '@belot/i18n';
 import {
@@ -28,6 +28,7 @@ import { MoreGames, type OtherGame } from './home/MoreGames';
 import { RulesSheet } from './games/RulesSheet';
 import type { NetHow } from './games/netJoin';
 import { Wordmark } from './home/Wordmark';
+import { KeyboardScroll } from './ui/KeyboardScroll';
 import { PressScale } from './ui/PressScale';
 import type { Settings } from './storage';
 import { coinDingTimers, coinsLandedMs } from './anim/lifetimes';
@@ -167,14 +168,8 @@ export function HomeScreen({
         <View style={styles.fill}>
           {/* Under a game's rules sheet the screen steps out for a screen reader. */}
           <View collapsable={false} style={styles.fill} aria-hidden={rulesFor !== null}>
-            {/* iOS: a tap on Enter while the keyboard is up must press it, not
-                only dismiss the keyboard; and the code field scrolls clear of
-                the keyboard instead of hiding under it. Both are no-ops elsewhere. */}
-            <ScrollView
-              contentContainerStyle={styles.scroll}
-              keyboardShouldPersistTaps="handled"
-              automaticallyAdjustKeyboardInsets
-            >
+            {/* The code fields stay clear of the keyboard, and Enter can be pressed over it. */}
+            <KeyboardScroll contentContainerStyle={styles.scroll}>
               {/* identity header */}
               <View style={[styles.headerRow, stacked && styles.headerWrap]}>
                 <PressScale
@@ -366,7 +361,7 @@ export function HomeScreen({
               </View>
 
               <Text style={styles.disclaimer}>{ui.coinsDisclaimer}</Text>
-            </ScrollView>
+            </KeyboardScroll>
           </View>
 
           <EffectsOverlay bus={fxBus} />

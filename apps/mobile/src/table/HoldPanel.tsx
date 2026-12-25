@@ -38,6 +38,7 @@ export function HoldPanel({
   onResume,
   onPlayOn,
   onLeave,
+  onAskLeave,
   leaveLabel,
   ground,
   reduced = false,
@@ -51,6 +52,8 @@ export function HoldPanel({
   onPlayOn?: () => void;
   /** While reconnecting, the way out is still there. */
   onLeave: () => void;
+  /** Waiting or paused, for a table whose own Leave button this panel covers: asks first, as that button does. */
+  onAskLeave?: () => void;
   leaveLabel: string;
   ground: string;
   reduced?: boolean;
@@ -99,6 +102,7 @@ export function HoldPanel({
         <Text style={styles.line} maxFontSizeMultiplier={1.3}>{line}</Text>
         {left !== null && <Text style={styles.left} maxFontSizeMultiplier={1.3}>{ui.holdLeft(clockText(left))}</Text>}
         {action && <Button label={action.label} tone={action.tone} onPress={action.onPress} />}
+        {onAskLeave && !reconnecting && <Button label={leaveLabel} testID="hold-leave" onPress={onAskLeave} />}
       </View>
     </Animated.View>
   );

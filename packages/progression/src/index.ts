@@ -75,8 +75,12 @@ export interface PlayerProfile {
    * at right now, kept up to date as the table plays. A closed app or a crash
    * runs no cash-out, so this is how those chips survive it: the next
    * `refillChips` (every table calls it before seating) puts them back.
+   *
+   * `seat` is whose they are: an id the table made up when it was sat down at.
+   * Two tabs of a browser share this profile, and one may settle what the
+   * other is still playing with. A profile saved before there was one has none.
    */
-  chips?: { balance: number; refillDay: string | null; atTable?: number };
+  chips?: { balance: number; refillDay: string | null; atTable?: number; seat?: string };
 }
 
 /** One game's tally: rounds (a hand, a coup) and matches, played and won. */
@@ -410,7 +414,9 @@ export function chipsAtTable(profile: PlayerProfile): number {
 
 /**
  * Chips left at a table nobody stood up from (the app was closed or crashed
- * mid-table) go back on the balance. A no-op for a profile without any.
+ * mid-table) go back on the balance, whosever seat it was. A no-op for a
+ * profile without any. The seat goes with them, so a table still open in
+ * another tab has nothing left to be paid.
  */
 export function settleChips(profile: PlayerProfile): PlayerProfile {
   if (!profile.chips || profile.chips.atTable === undefined) return profile;
@@ -421,7 +427,9 @@ export function settleChips(profile: PlayerProfile): PlayerProfile {
 /**
  * Once a day, a balance under the floor is topped back up to it. Chips left
  * at a table first go back on the balance, so they count towards the floor
- * and a crash never costs a player their stack.
+ * and a crash never costs a player the chips still in front of them. Chips
+ * already bet in a hand that was not finished are not restored: closing the
+ * app costs what leaving the table does, or it would take back a bad bet.
  */
 export function refillChips(profile: PlayerProfile, today: string): { profile: PlayerProfile; added: number } {
   const settled = settleChips(profile);
@@ -434,25 +442,38 @@ export function refillChips(profile: PlayerProfile, today: string): { profile: P
 
 /**
  * Sit down at a table with `amount` chips from the balance; null when it does
- * not cover them. The chips are held as `atTable` until the player stands up.
+ * not cover them. The chips are held as `atTable` until the player stands up,
+ * under `seat`, an id of this seat alone: only it may report or cash them out.
+ * Any still held for another seat go back on the balance first.
  */
-export function buyIn(profile: PlayerProfile, amount: number): PlayerProfile | null {
+export function buyIn(profile: PlayerProfile, amount: number, seat: string): PlayerProfile | null {
   const balance = chipBalance(profile);
   if (!Number.isInteger(amount) || amount <= 0 || amount > balance) return null;
-  return { ...profile, chips: { balance: balance - amount, refillDay: profile.chips?.refillDay ?? null, atTable: chipsAtTable(profile) + amount } };
+  return { ...profile, chips: { balance: chipBalance(settleChips(profile)) - amount, refillDay: profile.chips?.refillDay ?? null, atTable: amount, seat } };
+}
+
+/** Whether the chips held at a table are this seat's: not once they are settled, or another seat's. */
+function holdsSeat(profile: PlayerProfile, seat: string): boolean {
+  return profile.chips?.atTable !== undefined && profile.chips.seat === seat;
 }
 
 /**
  * What is in front of the player at the table now, as the table reports it:
  * what a cash-out would return. Saved as the table plays, so a closed app
- * loses nothing. Not a cash-out: the balance does not move.
+ * keeps them. Not a cash-out: the balance does not move. Nothing changes when
+ * the seat has been settled meanwhile (see `chips.seat`).
  */
-export function holdAtTable(profile: PlayerProfile, amount: number): PlayerProfile {
-  return { ...profile, chips: { balance: chipBalance(profile), refillDay: profile.chips?.refillDay ?? null, atTable: Math.max(0, Math.floor(amount)) } };
+export function holdAtTable(profile: PlayerProfile, amount: number, seat: string): PlayerProfile {
+  if (!holdsSeat(profile, seat)) return profile;
+  return { ...profile, chips: { balance: chipBalance(profile), refillDay: profile.chips?.refillDay ?? null, atTable: Math.max(0, Math.floor(amount)), seat } };
 }
 
-/** Stand up with `amount` chips: they go back on the balance, and the player no longer has any at a table. */
-export function cashOut(profile: PlayerProfile, amount: number): PlayerProfile {
+/**
+ * Stand up with `amount` chips: they go back on the balance, and the player no
+ * longer has any at a table. A seat already settled is paid nothing more.
+ */
+export function cashOut(profile: PlayerProfile, amount: number, seat: string): PlayerProfile {
+  if (!holdsSeat(profile, seat)) return profile;
   const balance = chipBalance(profile);
   return { ...profile, chips: { balance: balance + Math.max(0, Math.floor(amount)), refillDay: profile.chips?.refillDay ?? null } };
 }

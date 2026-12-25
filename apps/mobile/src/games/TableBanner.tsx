@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { space } from '../theme';
 
 /**
@@ -16,15 +16,37 @@ const Banner = createContext<ReactNode | undefined>(undefined);
 
 export const TableBannerProvider = Banner.Provider;
 
-/** The strip, in a table's header: nothing at all when the table is offline. */
-export function TableBanner() {
-  const content = useContext(Banner);
-  if (content === undefined) return null;
-  return <View style={styles.strip}>{content}</View>;
-}
-
 /** The strip's own height: one line of text and the clock's bar under it. */
 export const BANNER_HEIGHT = 34;
+
+/**
+ * Where the strip goes. On a phone on its side a line of its own cost the
+ * table a tenth of its height: at blackjack my box lay over the report button
+ * and the others' results went under the bar. The title's row has the room.
+ */
+function useBannerPlace(): 'none' | 'row' | 'under' {
+  const online = useContext(Banner) !== undefined;
+  const { width, height } = useWindowDimensions();
+  if (!online) return 'none';
+  return width > height && height < 600 ? 'row' : 'under';
+}
+
+/** What the strip takes from the table's height, for a table that sizes its cards from the window. */
+export function useBannerHeight(): number {
+  return useBannerPlace() === 'under' ? BANNER_HEIGHT : 0;
+}
+
+/**
+ * The strip, in a table's header: nothing at all when the table is offline.
+ * A header draws it twice, `inRow` between its title and the count at the
+ * end, and plain under the row; only the one that fits the screen shows.
+ */
+export function TableBanner({ inRow = false }: { inRow?: boolean }) {
+  const content = useContext(Banner);
+  const place = useBannerPlace();
+  if (place !== (inRow ? 'row' : 'under')) return null;
+  return <View style={[styles.strip, inRow && styles.inRow]}>{content}</View>;
+}
 
 const styles = StyleSheet.create({
   strip: {
@@ -34,4 +56,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: 2,
   },
+  inRow: { flex: 1, minWidth: 0, paddingHorizontal: space.sm, paddingVertical: 0 },
 });

@@ -16,8 +16,9 @@ import { ink, num, radius, signal, space, surface, type } from '../theme';
  * Two kinds of thing. The table standing still — this device getting back
  * into its seat, or the friends waiting for one whose line dropped — takes
  * the whole table under Bela's hold panel (OnlineOverlay): nothing can be
- * played anyway, and the way on (play on with a bot, or leave) is the
- * panel's one button. The rest is a line in the strip under the table's
+ * played anyway, and the ways on (play on with a bot, or leave) are the
+ * panel's buttons. The table draws it, over itself and its sheets but under
+ * its leave question. The rest is a line in the strip under the table's
  * header (OnlineBanner, through TableBanner) that leaves the table playable:
  * the room's clock when it waits on me (it plays my default move when it
  * runs out), and between rounds the countdown to the next one, with who is
@@ -30,6 +31,7 @@ export function OnlineOverlay({
   lang,
   nameOf,
   onLeave,
+  onAskLeave,
   ground,
   reduced,
 }: {
@@ -37,6 +39,8 @@ export function OnlineOverlay({
   lang: Lang;
   nameOf: (seat: number) => string;
   onLeave: () => void;
+  /** The table's own way out, which asks first. */
+  onAskLeave: () => void;
   /** The room's page colour: an opaque ground for the panel. */
   ground: string;
   reduced: boolean;
@@ -53,6 +57,7 @@ export function OnlineOverlay({
         onResume={net.resume}
         onPlayOn={net.playOn}
         onLeave={onLeave}
+        onAskLeave={onAskLeave}
         leaveLabel={lang.s.ui.leaveTable}
         ground={ground}
         reduced={reduced}

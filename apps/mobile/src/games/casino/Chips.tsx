@@ -37,13 +37,15 @@ export function ChipDisc({ value, size = 28 }: { value: number; size?: number })
   );
 }
 
+/** The largest chip an amount holds: the one drawn for the whole of it. */
+export const topChip = (amount: number): number => [500, 100, 25, 10].find((v) => amount >= v) ?? 10;
+
 /** A stack of chips with its amount under it. Nothing when the amount is 0. */
 export function ChipPile({ amount, size = 22 }: { amount: number; size?: number }) {
   if (amount <= 0) return null;
-  const top = [500, 100, 25, 10].find((v) => amount >= v) ?? 10;
   return (
     <View style={styles.pile} accessibilityLabel={String(amount)}>
-      <ChipDisc value={top} size={size} />
+      <ChipDisc value={topChip(amount)} size={size} />
       <Text style={[styles.pileText, num]} maxFontSizeMultiplier={1.3}>{amount}</Text>
     </View>
   );

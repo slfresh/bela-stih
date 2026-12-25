@@ -11,6 +11,7 @@ import { Button } from '../../ui/Button';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { Panel } from '../../ui/Panel';
 import { clearBackGuard, setBackGuard } from '../../ui/backGuard';
+import { useLeaveWarning } from '../../ui/webBack';
 import { room } from '../../cosmetics';
 import { loadProfile, saveProfile, type Settings } from '../../storage';
 import { ink, num, space, surface, theme, type } from '../../theme';
@@ -25,8 +26,10 @@ import { TableBanner } from '../TableBanner';
  * puts back whatever is in front of them. While they sit, what is in front of
  * them is saved on the profile as the table reports it (`holdAtTable`): a
  * closed or crashed app runs no cash-out, and the next table's top-up
- * (`refillChips`) puts those chips back. A balance that cannot cover the
- * table's minimum gets an honest panel: they top up tomorrow.
+ * (`refillChips`) puts those chips back. Chips bet on a hand in play are given
+ * up by leaving, a closed app included; only a table the server itself closed
+ * (`closedByServer`) gives them back. A balance that cannot cover the table's
+ * minimum gets an honest panel: they top up tomorrow.
  *
  * A fresh table after a match is a fresh seat AND a fresh table: the child is
  * keyed on the seat, so its session, its stack and its "finished" flag all
@@ -45,8 +48,13 @@ export interface TableSeats<D extends AnyGame> {
 export interface TableProps {
   /** What the person sat down with. */
   stack: number;
-  /** Report the chips in front of the person now, as the table changes: what a cash-out would return. */
-  report: (chips: number) => void;
+  /**
+   * Report the chips in front of the person now, as the table changes: what a
+   * cash-out would return. `ifClosed` is what they get should the server close
+   * the table now: those and their bets on a hand not yet decided. Left out,
+   * it is the same.
+   */
+  report: (chips: number, ifClosed?: number) => void;
   /** The match is over for the person (the last round, or out of chips): stand up with what they have. */
   finish: (chips: number) => void;
   lang: Lang;
@@ -57,6 +65,9 @@ export interface TableProps {
   ground: string;
 }
 
+/** An id for one seat, unlike any other tab's: whose the chips held at a table are (progression's `chips.seat`). */
+const newSeatId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
 export function CasinoScreen({
   settings,
   tableStack,
@@ -64,6 +75,8 @@ export function CasinoScreen({
   title,
   onExit,
   online = false,
+  overlay = null,
+  closedByServer,
   children,
 }: {
   settings: Settings;
@@ -75,6 +88,14 @@ export function CasinoScreen({
   onExit: () => void;
   /** At an online table a fresh match is a fresh room: no "play again" here. */
   online?: boolean;
+  /**
+   * What lies over the whole table while it stands still online (the hold
+   * panel), null otherwise. Drawn here, under the leave question, which it is
+   * given the way to ask.
+   */
+  overlay?: ((askLeave: () => void) => ReactNode) | null;
+  /** Whether the server itself has closed this table mid-match (see NetSession). */
+  closedByServer?: { readonly current: boolean };
   children: (p: TableProps) => ReactNode;
 }) {
   // The screen stays on at a table, as at Bela's; not on the web (see OfflineGame).
@@ -102,23 +123,25 @@ export function CasinoScreen({
   // and so a report can arrive before the buy-in without being lost: a
   // child's effects run before its parent's, so a table that starts with a
   // blind already posted reports 1490 before this frame's buy-in runs, and
-  // only reports again when its chips change.
-  const hold = useMemo(() => (seat ? { chips: seat.stack, seated: false, settled: false } : null), [seat]);
+  // only reports again when its chips change. The id is what the profile holds
+  // the chips under: once another tab has settled them, this seat is paid nothing.
+  const hold = useMemo(() => (seat ? { id: newSeatId(), chips: seat.stack, ifClosed: seat.stack, seated: false, settled: false } : null), [seat]);
   const [finished, setFinished] = useState<number | null>(null);
   const standUp = useCallback(() => {
     if (!hold || hold.settled) return;
     hold.settled = true;
     hold.seated = false;
-    saveProfile(cashOut(loadProfile(), hold.chips));
-  }, [hold]);
+    // Closed by the server, nobody chose to give up the hand in play.
+    saveProfile(cashOut(loadProfile(), closedByServer?.current ? hold.ifClosed : hold.chips, hold.id));
+  }, [hold, closedByServer]);
   // The buy-in is an effect and the cash-out is its cleanup, so they always
   // pair up — a remount or a fast refresh never takes chips twice.
   useEffect(() => {
     if (!seat || !hold) return;
-    const bought = buyIn(loadProfile(), seat.stack);
+    const bought = buyIn(loadProfile(), seat.stack, hold.id);
     // A report that came first is what is in front of the person, not the
     // stack they sat down with: it is what a closed app must give back.
-    if (bought) saveProfile(hold.chips === seat.stack ? bought : holdAtTable(bought, hold.chips));
+    if (bought) saveProfile(hold.chips === seat.stack ? bought : holdAtTable(bought, hold.chips, hold.id));
     // A buy-in that did not go through has nothing to stand up with: settled
     // from the start, so leaving can never pay out chips that were not taken.
     hold.settled = bought === null;
@@ -131,10 +154,12 @@ export function CasinoScreen({
   // not on every render. Before the buy-in a report is only kept; after the
   // stand-up (a finished table may still report) it is ignored.
   const report = useCallback(
-    (chips: number) => {
-      if (!hold || hold.settled || hold.chips === chips) return;
+    (chips: number, ifClosed: number = chips) => {
+      if (!hold || hold.settled) return;
+      hold.ifClosed = ifClosed;
+      if (hold.chips === chips) return;
       hold.chips = chips;
-      if (hold.seated) saveProfile(holdAtTable(loadProfile(), chips));
+      if (hold.seated) saveProfile(holdAtTable(loadProfile(), chips, hold.id));
     },
     [hold],
   );
@@ -142,11 +167,15 @@ export function CasinoScreen({
     (chips: number) => {
       if (!hold || hold.settled) return;
       hold.chips = chips;
+      hold.ifClosed = chips;
       standUp();
       setFinished(chips);
     },
     [hold, standUp],
   );
+
+  // On the web, closing the tab or reloading mid-match asks first, as at Bela.
+  useLeaveWarning(seat !== null && finished === null);
 
   const [confirmLeave, setConfirmLeave] = useState(false);
   const exit = useCallback(() => {
@@ -182,12 +211,13 @@ export function CasinoScreen({
   }
 
   const net = finished === null ? 0 : finished - seat.stack;
+  const held = overlay !== null;
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: ground.page }]}>
-      {/* Under a sheet or the leave question the table steps out for a screen
-          reader: accessibilityViewIsModal does nothing on Android or the web.
+      {/* Under a sheet, the hold panel or the leave question the table steps out
+          for a screen reader: accessibilityViewIsModal does nothing on Android or the web.
           Never flattened, so flipping aria-hidden cannot re-parent the table. */}
-      <View key={table} collapsable={false} style={styles.table} aria-hidden={finished !== null || confirmLeave}>
+      <View key={table} collapsable={false} style={styles.table} aria-hidden={finished !== null || held || confirmLeave}>
         {children({
           stack: seat.stack,
           report,
@@ -202,7 +232,7 @@ export function CasinoScreen({
         // Dimmed like every other sheet, and held to the bottom so the table's
         // last round (the final board, the last coup) still shows above it.
         // The match can end while the leave question is up: then it steps out too.
-        <View style={styles.scrim} accessibilityViewIsModal collapsable={false} aria-hidden={confirmLeave}>
+        <View style={styles.scrim} accessibilityViewIsModal collapsable={false} aria-hidden={held || confirmLeave}>
           <Panel label={title} style={[styles.sheet, { backgroundColor: ground.page }]}>
             <Text style={[styles.title, num]} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{c.cashOut(finished)}</Text>
             <View style={styles.resultRow}>
@@ -215,6 +245,12 @@ export function CasinoScreen({
               {online ? null : <Button maxFontSizeMultiplier={1.3} label={c.playAgain} testID="play-again" tone="strong" onPress={() => setTable((t) => t + 1)} />}
             </View>
           </Panel>
+        </View>
+      ) : null}
+      {/* The table standing still, over everything but the leave question. */}
+      {overlay ? (
+        <View collapsable={false} style={StyleSheet.absoluteFill} aria-hidden={confirmLeave}>
+          {overlay(leave)}
         </View>
       ) : null}
       {confirmLeave ? (
@@ -241,6 +277,7 @@ export function CasinoHeader({ lang, title, round, onLeave }: { lang: Lang; titl
         <Text style={[styles.title, styles.headerTitle]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {title}
         </Text>
+        <TableBanner inRow />
         <Text style={[styles.round, num]} maxFontSizeMultiplier={1.3}>{round}</Text>
       </View>
       <Text style={styles.playMoney} numberOfLines={2} maxFontSizeMultiplier={1.3}>

@@ -9,6 +9,7 @@ import { CasinoHeader, CasinoScreen, type TableProps } from './CasinoScreen';
 import { Card52View } from './Card52';
 import { ChipDisc, ChipPile } from './Chips';
 import { tablePeople } from './people';
+import { holdemRiding } from './riding';
 import { othersAfter } from '../source';
 import type { TableSeats } from './CasinoScreen';
 import { Avatar } from '../../avatars';
@@ -174,7 +175,9 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
   const v = game.view;
   const mine = v.players[me]!;
 
-  useEffect(() => report(mine.stack), [mine.stack, report]);
+  // My bets on this hand are given up by leaving it, but not by a server that closes the table.
+  const riding = holdemRiding(mine);
+  useEffect(() => report(mine.stack, mine.stack + riding), [mine.stack, riding, report]);
 
   // The match is over for the person when the table's is, or as soon as they
   // are out of chips: nothing would be left but tapping through the bots'
@@ -225,7 +228,9 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
   // row, compact.
   const sideCrowd = landscape && !tablet && others.length > 6;
   const paneW = ((contentW - 2 * space.md) * 5) / 12;
-  const compact = (upright && others.length > 4 && win.height < 860) || sideCrowd;
+  // Compact whenever there are two rows of them (past three others), or the
+  // second row's cards went under the bar.
+  const compact = (upright && others.length > 4 && win.height < 860) || (landscape && !tablet && others.length > 3);
   // A small phone upright: the panels close up, so my cards stay whole above
   // the bar even with its row of raises.
   const tight = upright && win.height < 760;
