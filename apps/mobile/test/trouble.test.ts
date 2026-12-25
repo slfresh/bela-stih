@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Lang, LOCALE_IDS } from '@belot/i18n';
+import { WRONG_GAME_CODE } from '../src/net/proto';
 import { retryHelps, troubleOf } from '../src/net/trouble';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -19,6 +20,16 @@ describe('a failed way to a table, in the player-s words', () => {
     // A public table refusing a second seat from one network (BelaRoom.onAuth).
     expect(troubleOf({ name: 'ServerError', code: 4300, message: 'seat already held from here' })).toBe('sameNetwork');
     expect(troubleOf(null)).toBe('offline');
+  });
+
+  it('a code for another game-s table is no table at all to Bela, and trying again does not help', () => {
+    // GameRoom.onAuth refuses an app that cannot play the table's game (4305).
+    const t = troubleOf({ name: 'ServerError', code: WRONG_GAME_CODE, message: 'wrong game' });
+    expect(WRONG_GAME_CODE).toBe(4305);
+    // Never the code 1.6.x reads as "somebody here is on your block list".
+    expect(troubleOf({ code: 4302, message: 'blocked' })).toBe('blocked');
+    expect(t).toBe('noSuchTable');
+    expect(retryHelps(t)).toBe(false);
   });
 
   it('offers to try again only where that can help', () => {

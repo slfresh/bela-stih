@@ -15,3 +15,5 @@ export const BLOCKED_CODE = 4302;
 export const BANNED_CODE = 4303;
 /** The server is closed for a moment. */
 export const MAINTENANCE_CODE = 4304;
+/** The code belongs to a table of a game this join did not name: another game's table. */
+export const WRONG_GAME_CODE = 4305;

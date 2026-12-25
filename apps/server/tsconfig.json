@@ -10,7 +10,14 @@
       "@belot/shared-types": ["../../packages/shared-types/src/index.ts"],
       "@belot/engine": ["../../packages/engine/src/index.ts"],
       "@belot/bots": ["../../packages/bots/src/index.ts"],
-      "@belot/table": ["../../packages/table/src/index.ts"]
+      "@belot/table": ["../../packages/table/src/index.ts"],
+      "@belot/game-core": ["../../packages/game-core/src/index.ts"],
+      "@belot/games-bela": ["../../packages/games/bela/src/index.ts"],
+      "@belot/games-osmice": ["../../packages/games/osmice/src/index.ts"],
+      "@belot/cards": ["../../packages/cards/src/index.ts"],
+      "@belot/games-baccarat": ["../../packages/games/baccarat/src/index.ts"],
+      "@belot/games-blackjack": ["../../packages/games/blackjack/src/index.ts"],
+      "@belot/games-holdem": ["../../packages/games/holdem/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts"]

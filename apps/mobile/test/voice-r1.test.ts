@@ -53,7 +53,7 @@ describe('the loudness header', () => {
   it('travels with the clip and is relayed as a number in range, never anything else', () => {
     expect(src('net/useNetGame.ts')).toMatch(/loudness: take\.loudness/);
     expect(server('protocol.ts')).toMatch(/\| \{ type: 'voice'; ms: number; mime: string; data: Uint8Array; loudness\?: number \}/);
-    const room = server('BelaRoom.ts');
+    const room = server('room/GameRoom.ts');
     expect(room).toMatch(/const loudness = loudnessOf\(m\?\.loudness\);/);
     expect(room).toMatch(/\.\.\.\(loudness === undefined \? \{\} : \{ loudness \}\)/);
     const v = server('voice.ts');

@@ -1,4 +1,4 @@
-import { BANNED_CODE, BLOCKED_CODE, MAINTENANCE_CODE, UPDATE_APP_CODE } from './proto';
+import { BANNED_CODE, BLOCKED_CODE, MAINTENANCE_CODE, UPDATE_APP_CODE, WRONG_GAME_CODE } from './proto';
 
 /**
  * Why getting to a table failed, in the player's terms rather than the
@@ -8,7 +8,10 @@ import { BANNED_CODE, BLOCKED_CODE, MAINTENANCE_CODE, UPDATE_APP_CODE } from './
  * code ("connect ECONNREFUSED", "Failed to fetch", "Network request failed").
  * A public table that has not started refuses a second seat from a network
  * already sitting there (4300, BelaRoom.onAuth) - joined by its code, say,
- * from the same home Wi-Fi. Trying again meets the same rule.
+ * from the same home Wi-Fi. Trying again meets the same rule. A code for a
+ * table of another game (a friend's Osmice or casino table) is refused with
+ * 4305 before a seat is taken: to Bela that code leads to no table of its own,
+ * and trying again is refused the same way.
  */
 export type Trouble = 'noSuchTable' | 'tableClosed' | 'sameNetwork' | 'appTooOld' | 'blocked' | 'banned' | 'maintenance' | 'offline' | 'server';
 
@@ -24,6 +27,7 @@ export function troubleOf(err: unknown): Trouble {
   if (code === 4212 && /not found/i.test(message)) return 'noSuchTable';
   if (code === 4212) return 'tableClosed';
   if (code === SAME_NETWORK_CODE) return 'sameNetwork';
+  if (code === WRONG_GAME_CODE) return 'noSuchTable';
   if (code === APP_TOO_OLD_CODE) return 'appTooOld';
   // A public table where somebody blocked you or you them; this installation banned; the server closed for a moment (1.6.0).
   if (code === BLOCKED_CODE) return 'blocked';

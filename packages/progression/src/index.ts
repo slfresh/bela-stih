@@ -59,6 +59,43 @@ export interface PlayerProfile {
 
   /** Recipients of every table gift this player has paid for (a table gift to three counts three). */
   giftsSent: number;
+
+  /**
+   * The games beyond Bela, one tally each. Bela keeps the counters above, as
+   * it always has; a profile from before the other games simply has none.
+   */
+  games?: Partial<Record<string, GameStats>>;
+
+  /**
+   * Play-money chips for the casino-style games. Absent until first used.
+   * Never bought, never won with coins and never turned into coins: a free
+   * balance that tops itself up once a day, so nobody is ever out of play.
+   *
+   * `atTable` is what is in front of the player at a table they are sitting
+   * at right now, kept up to date as the table plays. A closed app or a crash
+   * runs no cash-out, so this is how those chips survive it: the next
+   * `refillChips` (every table calls it before seating) puts them back.
+   */
+  chips?: { balance: number; refillDay: string | null; atTable?: number };
+}
+
+/** One game's tally: rounds (a hand, a coup) and matches, played and won. */
+export interface GameStats {
+  roundsPlayed: number;
+  roundsWon: number;
+  matchesPlayed: number;
+  matchesWon: number;
+}
+
+const NO_STATS: GameStats = { roundsPlayed: 0, roundsWon: 0, matchesPlayed: 0, matchesWon: 0 };
+
+/** A game's tally on this profile, zeros when it has never been played. */
+export function gameStats(profile: PlayerProfile, game: string): GameStats {
+  return { ...NO_STATS, ...profile.games?.[game] };
+}
+
+function withGameStats(profile: PlayerProfile, game: string, f: (g: GameStats) => GameStats): PlayerProfile {
+  return { ...profile, games: { ...profile.games, [game]: f(gameStats(profile, game)) } };
 }
 
 export const STARTING_COINS = 1000;
@@ -287,6 +324,114 @@ export function applyMatchOutcome(
     profile: bumpQuests(result.profile, null, won),
     award: result.award,
   };
+}
+
+/**
+ * A round of any game beyond Bela: the same scale as a Bela deal, so an hour
+ * of one game levels you like an hour of another. Coins only ever come IN.
+ */
+export function applyRoundOutcome(
+  profile: PlayerProfile,
+  game: string,
+  won: boolean,
+): { profile: PlayerProfile; award: Award } {
+  const stats = withGameStats(profile, game, (g) => ({
+    ...g,
+    roundsPlayed: g.roundsPlayed + 1,
+    roundsWon: g.roundsWon + (won ? 1 : 0),
+  }));
+  return award(stats, XP.dealPlayed + (won ? XP.dealWon : 0), won ? COINS.dealWon : 0, won ? ['roundPlayed', 'roundWon'] : ['roundPlayed']);
+}
+
+/** A finished match of any game beyond Bela. Winning one counts for the "win a match" quest, whatever the game. */
+export function applyGameMatchOutcome(
+  profile: PlayerProfile,
+  game: string,
+  won: boolean,
+): { profile: PlayerProfile; award: Award } {
+  const stats = withGameStats(profile, game, (g) => ({
+    ...g,
+    matchesPlayed: g.matchesPlayed + 1,
+    matchesWon: g.matchesWon + (won ? 1 : 0),
+  }));
+  const result = award(
+    stats,
+    won ? XP.matchWon : XP.matchLost,
+    won ? COINS.matchWon : COINS.matchLost,
+    [won ? 'matchWon' : 'matchLost'],
+  );
+  return { profile: bumpQuests(result.profile, null, won), award: result.award };
+}
+
+// ---------------------------------------------------------------------------
+// Play-money chips
+//
+// The casino games stake chips, never coins. Chips cannot be bought, cannot
+// be converted to or from coins, and come back every day: the only things
+// that move them are a table's buy-in and what is left to cash out when you
+// stand up. No function here takes coins or gives them.
+// ---------------------------------------------------------------------------
+
+/** What a new player starts with, and what the daily top-up restores. */
+export const CHIPS_FLOOR = 2000;
+
+/** The chips to sit down with: the balance, not counting any still in front of the player at a table. */
+export function chipBalance(profile: PlayerProfile): number {
+  return profile.chips?.balance ?? CHIPS_FLOOR;
+}
+
+/** The chips in front of the player at a table they have not stood up from (0 when none). */
+export function chipsAtTable(profile: PlayerProfile): number {
+  return profile.chips?.atTable ?? 0;
+}
+
+/**
+ * Chips left at a table nobody stood up from (the app was closed or crashed
+ * mid-table) go back on the balance. A no-op for a profile without any.
+ */
+export function settleChips(profile: PlayerProfile): PlayerProfile {
+  if (!profile.chips || profile.chips.atTable === undefined) return profile;
+  const left = Math.max(0, Math.floor(profile.chips.atTable));
+  return { ...profile, chips: { balance: chipBalance(profile) + left, refillDay: profile.chips.refillDay } };
+}
+
+/**
+ * Once a day, a balance under the floor is topped back up to it. Chips left
+ * at a table first go back on the balance, so they count towards the floor
+ * and a crash never costs a player their stack.
+ */
+export function refillChips(profile: PlayerProfile, today: string): { profile: PlayerProfile; added: number } {
+  const settled = settleChips(profile);
+  const balance = chipBalance(settled);
+  if (settled.chips?.refillDay === today || balance >= CHIPS_FLOOR) {
+    return { profile: settled.chips ? settled : { ...settled, chips: { balance, refillDay: null } }, added: 0 };
+  }
+  return { profile: { ...settled, chips: { balance: CHIPS_FLOOR, refillDay: today } }, added: CHIPS_FLOOR - balance };
+}
+
+/**
+ * Sit down at a table with `amount` chips from the balance; null when it does
+ * not cover them. The chips are held as `atTable` until the player stands up.
+ */
+export function buyIn(profile: PlayerProfile, amount: number): PlayerProfile | null {
+  const balance = chipBalance(profile);
+  if (!Number.isInteger(amount) || amount <= 0 || amount > balance) return null;
+  return { ...profile, chips: { balance: balance - amount, refillDay: profile.chips?.refillDay ?? null, atTable: chipsAtTable(profile) + amount } };
+}
+
+/**
+ * What is in front of the player at the table now, as the table reports it:
+ * what a cash-out would return. Saved as the table plays, so a closed app
+ * loses nothing. Not a cash-out: the balance does not move.
+ */
+export function holdAtTable(profile: PlayerProfile, amount: number): PlayerProfile {
+  return { ...profile, chips: { balance: chipBalance(profile), refillDay: profile.chips?.refillDay ?? null, atTable: Math.max(0, Math.floor(amount)) } };
+}
+
+/** Stand up with `amount` chips: they go back on the balance, and the player no longer has any at a table. */
+export function cashOut(profile: PlayerProfile, amount: number): PlayerProfile {
+  const balance = chipBalance(profile);
+  return { ...profile, chips: { balance: balance + Math.max(0, Math.floor(amount)), refillDay: profile.chips?.refillDay ?? null } };
 }
 
 // ---------------------------------------------------------------------------

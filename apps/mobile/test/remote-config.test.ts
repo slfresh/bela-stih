@@ -24,6 +24,8 @@ describe('the remote config', () => {
     expect(c.gifts).toBe(false);
     expect(c.emotes).toBe(true);
     expect([...c.banned]).toEqual([ID]);
+    expect([...parseConfig({ gamesOff: ['holdem', 'poker', 3] }).gamesOff]).toEqual(['holdem']);
+    expect(parseConfig({ gamesOff: 'holdem' }).gamesOff.size).toBe(0);
   });
 
   it('is the defaults for anything that is not an object, and never negative or fractional', () => {
@@ -85,13 +87,20 @@ describe('the remote config', () => {
     const index = server('index.ts');
     expect(index).toMatch(/startConfigPolling\(process\.env\)/);
     expect(index).toMatch(/config: configStatus\(\)/);
-    const room = server('BelaRoom.ts');
-    // The door, in this order: closed, too old, banned, same network, blocked.
+    const room = server('room/GameRoom.ts');
+    // The door, in this order: closed, too old, banned, another game's code, same network, blocked.
     const auth = room.slice(room.indexOf('override onAuth('), room.indexOf('override onJoin('));
-    const order = ['MAINTENANCE_CODE', 'UPDATE_APP_CODE', 'BANNED_CODE', 'SAME_ORIGIN_CODE', 'BLOCKED_CODE'].map((c) => auth.indexOf(c));
+    const order = ['MAINTENANCE_CODE', 'UPDATE_APP_CODE', 'BANNED_CODE', 'WRONG_GAME_CODE', 'SAME_ORIGIN_CODE', 'BLOCKED_CODE'].map((c) => auth.indexOf(c));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(auth).toMatch(/Math\.max\(MIN_PROTO, cfg\.minProto\)/);
+    // One game can be closed on its own, and /health then stops listing it.
+    expect(auth).toMatch(/cfg\.maintenance \|\| cfg\.gamesOff\.has\(/);
+    expect(index).toMatch(/games: SERVED_GAMES\.filter\(\(g\) => !config\(\)\.gamesOff\.has\(g\)\)/);
+    // And no game's room has a door, or a relay, of its own.
+    for (const f of ['BelaRoom.ts', 'OsmiceRoom.ts', 'CasinoRooms.ts']) {
+      expect(server(f), f).not.toMatch(/\bon(Auth|Join|Leave|Create)\(|\.broadcast\(|MSG\.(emote|gift|voice)/);
+    }
     for (const sw of ['config\\(\\)\\.voice', 'config\\(\\)\\.gifts', 'config\\(\\)\\.emotes', 'config\\(\\)\\.strangerClips']) {
       expect(room, sw).toMatch(new RegExp(sw));
     }

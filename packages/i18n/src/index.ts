@@ -6,6 +6,22 @@ import type {
   Suit,
   TeamId,
 } from '@belot/shared-types';
+import {
+  baccaratStrings,
+  blackjackStrings,
+  casinoStrings,
+  gamesStrings,
+  holdemStrings,
+  onlineStrings,
+  osmiceStrings,
+  type BaccaratStrings,
+  type BlackjackStrings,
+  type CasinoStrings,
+  type GamesStrings,
+  type HoldemStrings,
+  type OnlineStrings,
+  type OsmiceStrings,
+} from './games';
 
 /**
  * @belot/i18n — the words, and the deck.
@@ -2546,6 +2562,38 @@ export class Lang {
     return this.t;
   }
 
+  /** Words shared by the games beyond Bela (the home's game list, player counts). */
+  get games(): GamesStrings {
+    return gamesStrings(this.id);
+  }
+
+  /** Osmice's own words. */
+  get osmice(): OsmiceStrings {
+    return osmiceStrings(this.id);
+  }
+
+  /** What every casino table says: chips, bets, the buy-in. */
+  get casino(): CasinoStrings {
+    return casinoStrings(this.id);
+  }
+
+  get baccarat(): BaccaratStrings {
+    return baccaratStrings(this.id);
+  }
+
+  get blackjack(): BlackjackStrings {
+    return blackjackStrings(this.id);
+  }
+
+  get holdem(): HoldemStrings {
+    return holdemStrings(this.id);
+  }
+
+  /** An online table of the games beyond Bela: reconnecting, its clock, votes, waiting. */
+  get online(): OnlineStrings {
+    return onlineStrings(this.id);
+  }
+
   /** The mađarice name: žir, list, srce, bundeva. */
   suitName(suit: Suit): string {
     return this.t.suit[suit];
@@ -2621,3 +2669,22 @@ export class Lang {
 }
 
 export const LOCALE_IDS: LocaleId[] = ['hr', 'sr-Cyrl', 'en'];
+
+export {
+  baccaratStrings,
+  blackjackStrings,
+  casinoStrings,
+  gamesStrings,
+  holdemStrings,
+  onlineStrings,
+  osmiceStrings,
+  type BaccaratStrings,
+  type BlackjackStrings,
+  type CasinoStrings,
+  type GamesStrings,
+  type HoldemStrings,
+  type OnlineStrings,
+  type OsmiceActionKey,
+  type OsmiceColourKey,
+  type OsmiceStrings,
+} from './games';

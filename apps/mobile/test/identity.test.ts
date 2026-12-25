@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { blocksEither, cleanBlockList, cleanInstallId, publishedId } from '../../server/src/identity';
-import { BANNED_CODE, BLOCKED_CODE, BLOCK_LIST_MAX, INSTALL_ID_RE, MAINTENANCE_CODE } from '../../server/src/protocol';
-import { BANNED_CODE as APP_BANNED, BLOCKED_CODE as APP_BLOCKED, MAINTENANCE_CODE as APP_MAINTENANCE } from '../src/net/proto';
+import { BANNED_CODE, BLOCKED_CODE, BLOCK_LIST_MAX, INSTALL_ID_RE, MAINTENANCE_CODE, NO_SUCH_ROOM_CODE, WRONG_GAME_CODE } from '../../server/src/protocol';
+import { BANNED_CODE as APP_BANNED, BLOCKED_CODE as APP_BLOCKED, MAINTENANCE_CODE as APP_MAINTENANCE, WRONG_GAME_CODE as APP_WRONG_GAME } from '../src/net/proto';
 
 /**
  * Install IDs and block lists: what the door accepts, what a table sees of an
@@ -16,7 +16,8 @@ import { BANNED_CODE as APP_BANNED, BLOCKED_CODE as APP_BLOCKED, MAINTENANCE_COD
 
 const here = dirname(fileURLToPath(import.meta.url));
 const server = (f: string) => readFileSync(join(here, '../../server/src', f), 'utf8');
-const room = server('BelaRoom.ts');
+/** The door, the relays and the seats are the shared room's: every game's table is one. */
+const room = server('room/GameRoom.ts');
 const A = 'a'.repeat(32);
 const B = 'b'.repeat(32);
 
@@ -61,7 +62,10 @@ describe('identity at the door', () => {
     expect(APP_BLOCKED).toBe(BLOCKED_CODE);
     expect(APP_BANNED).toBe(BANNED_CODE);
     expect(APP_MAINTENANCE).toBe(MAINTENANCE_CODE);
-    expect(new Set([BLOCKED_CODE, BANNED_CODE, MAINTENANCE_CODE, 4300, 4301]).size).toBe(5);
+    expect(APP_WRONG_GAME).toBe(WRONG_GAME_CODE);
+    expect(new Set([BLOCKED_CODE, BANNED_CODE, MAINTENANCE_CODE, WRONG_GAME_CODE, NO_SUCH_ROOM_CODE, 4300, 4301]).size).toBe(7);
+    // What 1.6.x in the wild reads them as: never to be renumbered.
+    expect([BLOCKED_CODE, BANNED_CODE, MAINTENANCE_CODE]).toEqual([4302, 4303, 4304]);
   });
 
   it('the room seats nobody against a block at a public table, and relays nothing across one anywhere', () => {
@@ -75,19 +79,20 @@ describe('identity at the door', () => {
     // Held seats count too: `sessionId !== null`, not `connected`.
     expect(auth).toMatch(/o\.sessionId !== null && blocksEither\(me, o\)/);
     // Every relay asks reaches(): clips, emotes, gifts.
-    const voice = room.slice(room.indexOf("packet.type === 'voice'"), room.indexOf("packet.type === 'heard'"));
+    const voice = room.slice(room.indexOf("type === 'voice'"), room.indexOf("type === 'heard'"));
     expect(voice).toMatch(/!this\.reaches\(seat, s\)/);
-    const emote = room.slice(room.indexOf("packet.type === 'emote'"), room.indexOf("packet.type === 'voice'"));
+    const emote = room.slice(room.indexOf("type === 'emote'"), room.indexOf("type === 'voice'"));
     expect(emote).toMatch(/this\.reaches\(seat, s\)/);
     expect(emote).not.toMatch(/this\.broadcast\(MSG\.emote/);
-    const gift = room.slice(room.indexOf("packet.type === 'gift'"), room.indexOf('private afterMove()'));
+    const gift = room.slice(room.indexOf("type === 'gift'"), room.indexOf('protected afterMove()'));
     expect(gift).toMatch(/this\.seesGifts\(t\) && this\.reaches\(seat, t\)/);
     // And it is delivered as an emote is, never to the whole room: a gift between two others
     // must not fly past someone who blocked either of them.
     expect(room).not.toMatch(/this\.broadcast\(MSG\.gift/);
     expect(gift).toMatch(/!this\.reaches\(seat, s\)\) continue;\s*other\.send\(MSG\.gift, msg\);/);
     // The digest goes out with the seat (it is what a block or a report names); the list never.
-    const seatInfo = room.slice(room.indexOf('private seatInfo()'), room.indexOf('private publish()'));
+    const seatInfo = room.slice(room.indexOf('protected seatPublic()'), room.indexOf('protected status()'));
+    expect(seatInfo.length).toBeGreaterThan(200);
     expect(seatInfo).toMatch(/installId: o\.installId/);
     expect(seatInfo).not.toMatch(/blocked/);
   });
@@ -99,18 +104,14 @@ describe('identity at the door', () => {
     const visit = (f: string): void => {
       if (runtime.has(f)) return;
       runtime.add(f);
-      for (const m of server(f).matchAll(/(?:from|import)\s*\(?\s*'\.\/([^']+)'/g)) visit(`${m[1]!.replace(/\.[jt]s$/, '')}.ts`);
+      for (const m of server(f).matchAll(/(?:from|import)\s*\(?\s*'(\.\.?\/[^']+)'/g)) visit(`${posix.join(posix.dirname(f), m[1]!).replace(/\.[jt]s$/, '')}.ts`);
     };
     visit('index.ts');
-    for (const f of ['BelaRoom.ts', 'identity.ts', 'config.ts']) expect(runtime.has(f), f).toBe(true);
+    for (const f of ['BelaRoom.ts', 'OsmiceRoom.ts', 'CasinoRooms.ts', 'room/GameRoom.ts', 'identity.ts', 'config.ts']) expect(runtime.has(f), f).toBe(true);
     const prints = [...runtime].sort().flatMap((f) =>
       server(f).split('\n').filter((l) => /\bconsole\b|process\.std(out|err)/.test(l)).map((l) => `${f}: ${l.trim()}`),
     );
     expect(prints).toEqual([
-      "BelaRoom.ts: console.error(`[bela] message ${String(type)} failed:`, err);",
-      "BelaRoom.ts: console.error('[bela] next-deal timer failed:', err);",
-      "BelaRoom.ts: console.error('[bela] hold timer failed:', err);",
-      "BelaRoom.ts: console.error('[bela] turn timer failed:', err);",
       "config.ts: if (JSON.stringify(before) !== JSON.stringify(after)) console.log(`[bela] config (${from}): ${JSON.stringify(after)}`);",
       "config.ts: console.error(`[bela] ${lastError}`);",
       "config.ts: if (msg !== lastError) console.error(`[bela] config ${from}: ${msg} (keeping the last one)`);",
@@ -118,6 +119,10 @@ describe('identity at the door', () => {
       "index.ts: console.error('[bela] unhandled rejection (server stays up):', reason);",
       "index.ts: .then(() => console.log(`[bela] listening on :${PORT}`))",
       "index.ts: console.error('[bela] failed to start', err);",
+      "room/GameRoom.ts: console.error(`[${this.def.meta.id}] message ${type} failed:`, err);",
+      "room/GameRoom.ts: console.error(`[${this.def.meta.id}] next-round timer failed:`, err);",
+      "room/GameRoom.ts: console.error(`[${this.def.meta.id}] hold timer failed:`, err);",
+      "room/GameRoom.ts: console.error(`[${this.def.meta.id}] turn timer failed:`, err);",
     ]);
     // That config line, and /health, say how many bans there are, never which.
     const cfg = server('config.ts');
@@ -129,7 +134,7 @@ describe('identity at the door', () => {
     const hears = room.slice(room.indexOf('private hearsVoice('), room.indexOf('private hearsVoice(') + 400);
     expect(hears).toMatch(/!this\.isPublic \|\| \(o\.voiceIn && config\(\)\.strangerClips\)/);
     expect(room).toMatch(/voiceIn: false/); // vacant()
-    const voiceIn = room.slice(room.indexOf("packet.type === 'voiceIn'"), room.indexOf("packet.type === 'voiceIn'") + 900);
+    const voiceIn = room.slice(room.indexOf("type === 'voiceIn'"), room.indexOf("type === 'voiceIn'") + 900);
     expect(voiceIn).toMatch(/if \(on && !o\.speaksVoice\) return;/);
     expect(voiceIn).toMatch(/o\.voiceIn = on;/);
   });

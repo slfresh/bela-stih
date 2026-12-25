@@ -20,7 +20,7 @@ const ROOT = join(here, '..', '..', '..');
 const SNAPSHOT = join(here, 'wire-schema.snapshot.json');
 
 const WANTED: Record<string, string[]> = {
-  'apps/server/src/protocol.ts': ['ClientMessage', 'RoomMessage', 'SeatInfo', 'VoiceMessage', 'VoiceHeardMessage', 'EmoteMessage', 'GiftMessage', 'JoinGifts', 'JoinVoice', 'JoinProto', 'JoinIdentity', 'HoldInfo', 'PlayMode'],
+  'apps/server/src/protocol.ts': ['ClientMessage', 'RoomMessage', 'SeatInfo', 'VoiceMessage', 'VoiceHeardMessage', 'EmoteMessage', 'GiftMessage', 'JoinGifts', 'JoinVoice', 'JoinProto', 'JoinIdentity', 'HoldInfo', 'PlayMode', 'GameId', 'PlayerInfo', 'WindowInfo', 'GameHoldInfo', 'GameRoomMessage', 'GameViewMessage', 'JoinGame'],
   'packages/table/src/index.ts': ['TableEvent'],
   // The bots' strength travels on the wire (rules, RoomMessage) under its own name: spelled out here.
   'packages/bots/src/index.ts': ['BotLevel'],
@@ -116,11 +116,19 @@ describe('the wire schema', () => {
     // before either write below, so such a type never reaches the snapshot. String literals are
     // blanked first (a literal "any" is a value, not a type), and a word followed by `:` is a field's name.
     const texts = (s: Shape): string[] => (s.kind === 'object' ? Object.values(s.props) : s.kind === 'union' ? s.members.flatMap(texts) : [s.text]);
+    // The fields that ARE unknown, on purpose and by name: each game beyond Bela sends its own
+    // events, view, rules and moves, and the reader checks them itself. Anything else is a fault.
+    const own = new Set([
+      'apps/server/src/protocol.ts:ClientMessage: unknown', // move.action
+      'apps/server/src/protocol.ts:GameRoomMessage: unknown[]', // events
+      'apps/server/src/protocol.ts:GameRoomMessage: { [x: string]: unknown; }', // rules
+      'apps/server/src/protocol.ts:GameViewMessage: unknown', // view
+    ]);
     const unresolved = Object.entries(now).flatMap(([name, s]) =>
       texts(s)
         .filter((t) => /\b(any|error|unknown)\b(?!\??:)/.test(t.replace(/"(?:[^"\\]|\\.)*"/g, '""')))
         .map((t) => `${name}: ${t}`),
-    );
+    ).filter((line) => !own.delete(line)); // once each: a second unknown field in the same message still fails
     expect(unresolved, unresolved.join('\n')).toEqual([]);
     // The snapshot is compared BEFORE it is refreshed: SCHEMA_UPDATE accepts additions, never a removal.
     if (!existsSync(SNAPSHOT) && process.env.SCHEMA_UPDATE) writeFileSync(SNAPSHOT, JSON.stringify(now, null, 1) + '\n');

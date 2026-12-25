@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { INSTALL_ID_RE } from './protocol';
+import { INSTALL_ID_RE, isGameId, type GameId } from './protocol';
 
 /**
  * The kill switch: a small JSON the server re-reads every minute, so a
@@ -33,6 +33,8 @@ export interface RemoteConfig {
   strangerClips: boolean;
   gifts: boolean;
   emotes: boolean;
+  /** Games closed on their own: joins to their tables are refused as in maintenance, and /health stops listing them. */
+  gamesOff: ReadonlySet<GameId>;
   /** Published IDs (the digest a report names) refused at the door (BANNED_CODE). Evaded by reinstalling; accepted until accounts exist. */
   banned: ReadonlySet<string>;
 }
@@ -45,6 +47,7 @@ export const DEFAULT_CONFIG: RemoteConfig = {
   strangerClips: true,
   gifts: true,
   emotes: true,
+  gamesOff: new Set(),
   banned: new Set(),
 };
 
@@ -72,6 +75,7 @@ export function parseConfig(raw: unknown): RemoteConfig {
     strangerClips: bool('strangerClips'),
     gifts: bool('gifts'),
     emotes: bool('emotes'),
+    gamesOff: new Set(Array.isArray(o.gamesOff) ? o.gamesOff.filter(isGameId) : []),
     banned,
   };
 }
@@ -104,6 +108,7 @@ function summary(c: RemoteConfig): Record<string, unknown> {
     strangerClips: c.strangerClips,
     gifts: c.gifts,
     emotes: c.emotes,
+    gamesOff: [...c.gamesOff],
     banned: c.banned.size,
   };
 }
