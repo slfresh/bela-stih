@@ -9,6 +9,13 @@
     "start": "tsx src/index.ts",
     "smoke": "tsx src/smoke.ts",
     "fill": "tsx src/fill.ts",
+    "smoke:identity": "tsx src/identity-smoke.ts",
+    "smoke:gift": "tsx src/gift-smoke.ts",
+    "smoke:emote": "tsx src/emote-smoke.ts",
+    "smoke:rules": "tsx src/rules-smoke.ts",
+    "smoke:hold": "tsx src/hold-smoke.ts",
+    "smoke:voice": "tsx src/voice-smoke.ts",
+    "smoke:door": "tsx src/door-smoke.ts",
     "smoke:osmice": "tsx src/smoke-osmice.ts",
     "smoke:casino": "tsx src/smoke-casino.ts"
   },

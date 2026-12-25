@@ -1,32 +1,55 @@
 # Plan: Bela Štih → one app for many card games
 
-## Status (2026-11-02)
+## Status (2026-12-25)
 
-Done, on `claude/optimistic-hypatia-1wslqf`, each step verified by its tests, the typechecks, the
-server smokes and a drive of the web build in Chromium:
+Built and merged with the live 1.6.1 line on `release/multi-game`. **Not deployed and not published**:
+players have 1.6.1 (code 35, on Play's testing tracks) and the 1.6.1 server, both Bela only. The next
+Android build needs version code 36 or higher.
 
-- **Phase 0** — `packages/game-core` (GameDefinition, Session, windows, leak check), Bela behind it
-  (`packages/games/bela`, `Table` a shim pinned step for step against the old one), the server's shared
-  `GameRoom` with Bela's room on top (wire unchanged), protocol additions (snapshot grew only).
-- **Phase 1** — Osmice: engine, bots, golden corpus, offline table, Home's game list, per-game progression.
-- **Phase 2** — Osmice online; Baccarat and Blackjack engines; play chips; casino tables in the app;
-  casino rooms online with the betting-window clock proven over websockets.
-- **Phase 3** — Texas Hold'em engine (evaluator checked against all 2,598,960 five-card hands), bots,
-  table, online.
-- **Online in the app** for all four new games: quick play, private tables by code, start with bots.
-- **Phase 4 (part)** — rules sheet per game, per-game stats, compliance notes for the casino games.
+| Phase | State |
+|---|---|
+| 0 Core + Bela adapter | **Done.** `packages/game-core`, `packages/games/bela`, `Table` as a shim pinned step for step against the old one, the server's shared `GameRoom` with Bela's room on top. Bela's wire only grew. |
+| 1 Osmice offline | **Done**: engine, bots, golden corpus, table, rules sheet, statistics. Not done: its own match history and series. |
+| 2 Online, Baccarat, Blackjack | **Done**: Osmice and casino rooms online, play chips, the betting window's clock proven over websockets. |
+| 3 Texas Hold'em | **Done** (evaluator checked against all 2,598,960 five-card hands). Not done: sitting out, an online buy-in of the player's choice, joining between hands, a bet slider - raises are up to four presets. |
+| 4 Lobby, progression, rebrand | **Part.** Done: rules sheet and statistics per game, quick play, private tables by code, start with bots. Not done: quests of the new games' own, shop items for them, the rebrand, the store forms. |
 
-Left:
+What the merge with 1.6.1 added, for every game at once because it lives in `GameRoom`:
 
-- **The rebrand** — needs the new name from the owner: then the app id, `belastih.com/join` links and
-  `deploy/site`, the web shell, icons (`scripts/make-icons.mjs`), store listings.
-- **The store questionnaires** — re-answer IARC and Play Console as `docs/compliance-checklist.md` now says,
-  before a build with the casino games reaches any track.
-- Online polish for the new games: reconnecting after a dropped connection (Bela's client does; the new
-  one does not yet), emotes, gifts and voice at their tables (the room relays them already).
-- Bela's offline screen and `useGame` still use their own director; moving them onto `useLocalSession`
-  is optional and not needed for anything above.
+- Blocking between players (4302), bans by installation digest (4303), maintenance (4304), the oldest
+  app admitted (4301), one seat per network at a public table (4300). Strangers' voice stays off at a
+  public table until its player asks for it. [deploy.md](deploy.md), "What the door says".
+- A code for another game's table is refused with 4305. It used to be 4302, which 1.6.1 reads as
+  "blocked"; an app that names no games (1.6.1 and older) is told 4212, "no such table".
+- One game can be closed alone: `gamesOff` in `/etc/bela/config.json`, seen in `/health` `games`.
+- The new games' online tables let a player hide, block or report another, and their codes can be
+  copied and shared. A join link or a code opens the right table whatever its game.
+- A casino result pays no coins, no XP and no quest; Osmice pays like Bela.
+- The client of the new games walks back into its seat after a dropped connection (30 minutes at a
+  table, one minute in the lobby), which this list used to give as open.
 
+Open, and for the owner to decide:
+
+- **Which games ship first**: Bela + Osmice, or all five. The casino games are what changes the age
+  rating, for Bela's players too, because it is one listing.
+  [compliance-checklist.md](compliance-checklist.md), "Open decision".
+- **The rebrand** needs a name. It must not change the app ID: `com.slfresh.belastih` stays, since
+  another ID would be another app on Play and nobody would be updated to it. That leaves the shown
+  name, `deploy/site`, the web shell, the icons (`scripts/make-icons.mjs`) and the store listing.
+
+Open, to build:
+
+- The server knows emotes, gifts and voice at every table; the new games' tables have no buttons for
+  them.
+- Bela's offline screen and `useGame` still use their own director. Moving them onto
+  `useLocalSession` is optional and nothing above needs it.
+
+Everything from "Context" on is **the plan as written before the work**, kept for its reasons. Where it
+names files that were never made, the code took a simpler road: there is no `packages/registry`,
+`ClientGameAdapter`, `shell/GameShell`, `ringGeometry`, `GameGrid`, `BetSlider` or `smoke/leak.ts`. The
+rooms are `apps/server/src/OsmiceRoom.ts` and `CasinoRooms.ts`, the tables
+`apps/mobile/src/games/osmice` and `casino`, Home's list `apps/mobile/src/home/MoreGames.tsx`, and the
+privacy check `findLeaks` in `packages/game-core/src/leak.ts`.
 
 ## Context
 
@@ -50,7 +73,7 @@ progression system, and a new umbrella brand.
 |---|---|
 | First wave of games | Texas Hold'em, Blackjack, Baccarat, Uno-style shedding game (all four) |
 | Betting games and store rating | Accept the *Simulated Gambling* descriptor / higher age rating. Chips are free play-money: never purchasable, never convertible to coins, refilled daily. |
-| Branding | Rebrand to an umbrella card-games name (name to be chosen by the user); app id, deep links, web shell and store listing are Phase 4 work items. |
+| Branding | Rebrand to an umbrella card-games name (name to be chosen by the user); deep links, web shell and store listing are Phase 4 work items. *Since then: the app ID does not change.* |
 
 Constraints the plan honours:
 
@@ -335,7 +358,7 @@ tagged `bela`, left in place); series keys gain a `bela:` prefix going forward; 
 | **1 Osmice offline** | engine + bots + golden + selfplay + leak; `cards` package; `GameShell`, `ringGeometry`, `OsmiceCard`, `OsmiceTable`; i18n ×3; `applyRoundOutcome`; history v2; game grid live | 3 wk |
 | **2 Online + Baccarat + Blackjack** | `OsmiceRoom`, `useNetSession` end to end, `smoke-osmice`; Baccarat engine (shoe, tableau, simultaneous window), DecisionClock server + offline, `french52.tsx`, chips bankroll, betting UI kit, `BaccaratRoom`; Blackjack engine/table/room on the same pieces | 5–6 wk |
 | **3 Texas Hold'em** | engine files, equity bots, `HoldemTable` (slider, pot odds, reveal), sit-out/buy-in, `HoldemRoom`, smoke | 6–8 wk |
-| **4 Lobby, progression, rebrand** | grid design, per-game stats/history/quests/rules screens, shop items (French backs, chip sets), `UiStrings` split, new name: app id, `belastih.com/join` links + `deploy/site`, web shell, icons via `scripts/make-icons.mjs`, store listings, IARC re-questionnaire (simulated gambling), `PROTO` bump if a Bela client starts reading a new field | 3–4 wk |
+| **4 Lobby, progression, rebrand** | grid design, per-game stats/history/quests/rules screens, shop items (French backs, chip sets), `UiStrings` split, new name (the app ID stays): `belastih.com/join` links + `deploy/site`, web shell, icons via `scripts/make-icons.mjs`, store listings, IARC re-questionnaire (simulated gambling), `PROTO` bump if a Bela client starts reading a new field | 3–4 wk |
 
 Roughly 20–24 engineer-weeks for one engineer; Phase 1 and the server half of Phase 2 parallelise.
 
@@ -370,7 +393,8 @@ engine and richest UI and lands once shell, chips, clock and room are stable.
 2. Each new game: its selfplay, leak and golden tests; `npm run arena -- --game <id>`;
    `npm run smoke:<id>` against a running server; play a full offline and online match on a device
    through the grid, confirm XP/chips/history update and the Bela table is untouched.
-3. Phase 4: deep link with and without `?g=` opens the right table; store questionnaires re-run.
+3. Phase 4: a join link opens the right table whatever its game (built without `?g=`: the server's 4305
+   hands the code to the other client); store questionnaires re-run.
 
 ## Critical files
 

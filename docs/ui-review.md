@@ -5,6 +5,11 @@ with the fixes it suggests. Recommendations only: nothing here is built yet.
 The tests that pin today's markup are named with each item, because a visual
 change is not done until they are re-pinned (`npx vitest run apps/mobile`).
 
+It covers Bela's screens only. The tables of Osmice, Texas Hold'em, Blackjack and
+Baccarat (`apps/mobile/src/games`) and Home's list of them
+(`apps/mobile/src/home/MoreGames.tsx`) came after it and have not been reviewed
+here.
+
 The house rules every change must keep (`apps/mobile/test/design-tokens.test.ts`,
 `contrast.test.ts`): colours come from `theme.ts` and `cosmetics.ts` (each file
 has a ceiling on raw `rgba()`/`#hex` literals that may only go down; a new

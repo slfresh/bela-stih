@@ -35,6 +35,7 @@ TAR=$(mktemp -t bela-deploy-XXXX.tgz 2>/dev/null || echo "${TMPDIR:-/tmp}/bela-d
 tar czf "$TAR" \
   package.json package-lock.json tsconfig.json .dockerignore \
   packages/shared-types packages/engine packages/bots packages/table \
+  packages/game-core packages/cards packages/games \
   apps/server \
   deploy
 
@@ -53,6 +54,14 @@ echo "== building and starting on the box (domain: $DOMAIN, build $SHA)"
 ssh "$SERVER" "bash -s" <<REMOTE
 set -euo pipefail
 cd /opt/bela
+# Build from a staging copy first. Until the build has succeeded nothing in the
+# live tree changes: not .env, not the site caddy serves, not an image tag. A
+# failed build ends the deploy here with the old version still running.
+rm -rf next && mkdir next
+tar xzf deploy.tgz -C next
+export DOMAIN=$DOMAIN
+export BELA_TAG=$SHA
+( cd next/deploy && docker compose build bela ) || { echo "!! the build failed - the running version, its tag and the rollback image are untouched"; exit 1; }
 # The box's config.json (the kill switch) is what an operator edits in an
 # emergency; a deploy must not put the repo's copy back over it. The repo's
 # file seeds a box that has none. It lists banned installations, so it lives
@@ -65,24 +74,33 @@ fi
 EX=
 if [ -f deploy/private/config.json ]; then EX=--exclude=deploy/private/config.json; fi
 tar xzf deploy.tgz \$EX && rm deploy.tgz
+rm -rf next
 rm -f deploy/site/config.json
 # The server runs as an unprivileged user: a file only root can read would leave
 # it on the defaults, bans off.
 chmod a+r deploy/private/config.json
 cd deploy
-export DOMAIN=$DOMAIN
-export BELA_TAG=$SHA
 # The build that was running until now is the one a rollback goes back to -
 # by what RAN, not by image age: after a rollback and a fix-forward the newest
 # two images would be the fix and the bad build, and the known-good one gone.
-PREV=\$(grep '^BELA_TAG=' .env 2>/dev/null | cut -d= -f2 || true)
+# Docker knows what runs; .env is only the fallback, as an older copy of this
+# script could leave the tag of a build that failed in it. Only a HEALTHY
+# container counts: a build that crashes as it starts is restarted for ever and
+# still "runs", and taking it for the good one would delete the good one below.
+PREV=\$(docker ps --filter health=healthy --format '{{.Image}}' | sed -n 's/^bela-server://p' | head -1 || true)
+SICK=\$(docker ps --format '{{.Image}}' | sed -n 's/^bela-server://p' | head -1 || true)
+if [ -z "\$PREV" ] && [ -n "\$SICK" ]; then
+  echo "!! the running build \$SICK is not healthy: keeping the one before it for a rollback"
+  PREV=\$(grep '^BELA_PREV=' .env 2>/dev/null | cut -d= -f2 || true)
+  [ -n "\$PREV" ] || PREV=\$SICK
+fi
+[ -n "\$PREV" ] || PREV=\$(grep '^BELA_TAG=' .env 2>/dev/null | cut -d= -f2 || true)
 [ "\$PREV" = "$SHA" ] && PREV=\$(grep '^BELA_PREV=' .env 2>/dev/null | cut -d= -f2 || true)
 # Leave DOMAIN and the tags on the box too. Without them a plain "docker compose
 # ps" or "logs" in this directory fails on the unset variable -- a trap for
 # anyone debugging here later, and a hazard if they reach for "up -d" with an
 # empty domain or the wrong image.
 printf 'DOMAIN=%s\nBELA_TAG=%s\nBELA_PREV=%s\n' "$DOMAIN" "$SHA" "\$PREV" > .env
-docker compose build bela
 docker compose up -d
 # Keep this build and the one that ran before it for a rollback; anything else goes.
 docker images bela-server --format '{{.Tag}}' | { grep -vx -e "$SHA" -e "\${PREV:-none}" || true; } | xargs -r -I{} docker rmi bela-server:{} >/dev/null 2>&1 || true

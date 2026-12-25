@@ -2,9 +2,17 @@
 
 The Expo client (`apps/mobile`) builds for iOS from the same source as Android,
 with the native project generated on the build machine (`ios/` is gitignored,
-like `android/`). The Android release is still made locally by
-`scripts/build-android.sh`; iOS has no local toolchain requirement at all: EAS
-builds it in the cloud and hands back an `.ipa` or a simulator `.app`.
+like `android/`). The Android release is made locally by
+`scripts/build-android.sh` or, as 1.6.1 was, by EAS
+([play-store.md](play-store.md), section 4); iOS has no local toolchain
+requirement at all: EAS builds it in the cloud and hands back an `.ipa` or a
+simulator `.app`.
+
+No iOS build is published anywhere yet. The app is the same on both phones, so
+all five games are in it, and the choice in
+[compliance-checklist.md](compliance-checklist.md) ("Open decision") holds here
+too: the App Store asks its own age rating questions, simulated gambling among
+them. Check its current rules in App Store Connect before submitting.
 
 ## What the app does on iOS
 
@@ -85,7 +93,9 @@ it needs. Add them once the App Store Connect record exists.
 `deploy/site/.well-known/apple-app-site-association` is the iOS counterpart of
 `assetlinks.json`. **Its `TEAMID` is a placeholder**: replace it with the Apple
 Developer Team ID (Membership details, or `eas credentials`) before the first
-iOS build ships, or the link falls back to the join page. Caddy serves the file
+iOS build ships, **and deploy the site** so Apple can fetch it, or the link falls
+back to the join page. `ios-config.test.ts` does not catch a forgotten
+placeholder: `TEAMID` has the right shape. Caddy serves the file
 as `application/json`, which Apple insists on. The join page itself opens the
 app through its `belastih://` scheme on an iPhone (no App Store listing yet to
 fall back to).

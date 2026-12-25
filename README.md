@@ -8,12 +8,15 @@ also plays **Osmice** (a shedding game of the Crazy Eights family, with its own 
 casino games for play chips only: **Texas Hold'em**, **Blackjack** and **Baccarat**. Each is a pure
 engine with bots, tests and a golden corpus, plays offline against bots and online through the same
 shared server room; see [docs/multi-game-plan.md](docs/multi-game-plan.md) for the plan and its
-status, and the games section below.
+status, and [the games section](#the-games-beyond-bela) below.
 
-> **Status: playable on a real Android device, offline and online.** The mađarice deck, sound,
-> haptics, levels, coins, daily bonus and quests are in; four clients play a real match through the
-> authoritative server, whose hidden-hand guarantee is verified over websockets. What is left before
-> beta is store paperwork, not code.
+> **Status (25 December 2026).** Published: **1.6.1** (version code 35), Bela only, on Google Play's
+> internal and closed testing tracks, against its own server at belastih.com. This branch is the next
+> version: Bela plus the four games above, on one server. It is **not deployed and not published**.
+> Before it is: the owner decides whether Bela + Osmice go first or all five
+> ([docs/compliance-checklist.md](docs/compliance-checklist.md), "Open decision"), the server goes live
+> before the app ([docs/deploy.md](docs/deploy.md)), and the app is built with version code 36 or higher
+> ([docs/play-store.md](docs/play-store.md)).
 
 ## Play it now
 
@@ -53,8 +56,9 @@ packages/
   games/baccarat/ Baccarat (punto banco), 1-7 against the house
 apps/
   cli/            playable terminal Bela — a real client for the engine, not a mock
-  mobile/         Expo client (SDK 57, RN 0.86) — Android locally, iOS through EAS (docs/ios-eas.md)
-  server/         authoritative Colyseus room; `npm run smoke` proves hidden hands
+  mobile/         Expo client (SDK 57, RN 0.86) — Android and iOS (docs/play-store.md, docs/ios-eas.md)
+  server/         authoritative Colyseus rooms, one shared GameRoom under all five games
+deploy/           the server's containers, and the site: privacy page, invite page, web version
 scripts/          make-icons.mjs and make-sfx.mjs — all art and audio is generated
 ```
 
@@ -73,8 +77,9 @@ npm run smoke
 ```
 
 `smoke` connects four real clients to a running server, plays a deal, and asserts no client was
-ever shown a card held by another seat. `npm run fill -- <roomId> 3` seats three headless players
-at an existing table, which is how one phone gets tested against a full room. `npm run play` is the
+ever shown a card held by another seat; it is one of ten tests over websockets, listed in
+[docs/deploy.md](docs/deploy.md) with the way to run them all at once. `npm run fill -- <roomId> 3`
+seats three headless players at an existing table, which is how one phone gets tested against a full room. `npm run play` is the
 terminal client; `npm run icons` and `npm run sfx` regenerate the artwork and the sound kit.
 
 ```bash
@@ -92,7 +97,9 @@ read off every forced play) and a look-ahead - every candidate card played out o
 from the cards still unseen, scored with the contract. Measured at 300 seeds: hard beats medium
 64.5% of the time (95% CI 60.6-68.2%, +142 points a match) in every version, hard beats easy
 75%, medium beats easy 68%; a hard decision takes 0.01 ms typically and 3-9 ms at the 95th
-percentile in Node. `npm run transcript` records the wire between a client and
+percentile in Node. The hard bot has since learnt a partner's conventions; at 150 seeds that version
+beat medium 61.7% (95% CI 56.1-67.0%, +107), which overlaps the older figure, so it is not shown to be
+stronger or weaker. `npm run transcript` records the wire between a client and
 the server (see `docs/deploy.md`), `npm run golden:chromium` replays the golden corpus in a real
 Chromium, `npm run typecheck:all` runs the three TypeScript projects.
 
@@ -102,7 +109,8 @@ Chromium, `npm run typecheck:all` runs the three TypeScript projects.
 adb reverse tcp:8081 tcp:8081 && adb reverse tcp:2567 tcp:2567
 ```
 
-The client reads `EXPO_PUBLIC_SERVER_URL` and defaults to `ws://localhost:2567`.
+The client reads `EXPO_PUBLIC_SERVER_URL`. Without it a development build uses
+`ws://localhost:2567`, and a packaged one the real server.
 
 ## How online is put together
 
@@ -115,6 +123,14 @@ so XP and coins work online without a second implementation.
 The room never syncs state. Each client is sent only its own `PublicView`, built by the same
 `publicView()` the leak tests cover, and only the (public) event stream is broadcast. A dropped
 player becomes a bot via `Table.setSeatHuman` and gets the seat back on reconnect.
+
+**The server's safety rules hold at every game's table**, because they live in the shared `GameRoom`
+and not in Bela's room: players who blocked each other are never seated together at a public table and
+nothing they send reaches the other; an installation can be banned by the digest a report names; the
+server can be closed for a moment, refuse apps that are too old, or close a single game (`gamesOff` in
+`/etc/bela/config.json`); and nobody hears a stranger's voice at a public table until they ask to. A
+refused player gets one of six codes, 4300 to 4305: [docs/deploy.md](docs/deploy.md), "What the door
+says".
 
 ### Two dependency traps worth knowing about
 
@@ -146,8 +162,7 @@ What the iOS build is made of, and the one placeholder to fill before invite lin
 (the Apple Team ID in `deploy/site/.well-known/apple-app-site-association`), is in
 [docs/ios-eas.md](docs/ios-eas.md).
 
-The app is growing into several card games; the plan is in
-[docs/multi-game-plan.md](docs/multi-game-plan.md). `Table` is now Bela's face of the shared
+`Table` is now Bela's face of the shared
 `Session`, pinned step for step against its old implementation by `packages/table/test/shim.test.ts`.
 
 The **same engine** runs on-device and on the authoritative server. The **same bot** is the offline
@@ -170,12 +185,18 @@ normaliser, and a golden corpus that names the round a rules change moves. Hold'
 checked against all 2,598,960 five-card hands; Baccarat's tableau against the published odds over
 200,000 coups.
 
-The casino games stake **play chips**, never coins: a balance that cannot be bought, cannot be
-exchanged for coins or money, and tops up to 2,000 every day. See the compliance checklist before a
-build with them reaches a store track.
+The casino games stake **play chips**, never coins: a balance that cannot be bought, cashed out or
+exchanged for coins, and that goes back up to 2,000 once a day when it is below. Their results pay no
+coins and no XP. They are simulated gambling all the same, for the store's age rating: see the
+[compliance checklist](docs/compliance-checklist.md) before a build with them reaches any track.
+
+These games send the server nothing Bela does not: the nickname, the avatar, the moves, the random
+installation ID with the block list, and what the app can do. Chip balances stay on the phone.
 
 Online, every new game is served by the shared `GameRoom` (`apps/server/src/room/GameRoom.ts`).
-With a server running:
+Quick play seats strangers, a private table has a code to share, and
+empty seats fill with bots; a code or a link opens the right table whatever its game. With a server
+running:
 
 ```bash
 npm run smoke:osmice -w @belot/server
@@ -204,13 +225,14 @@ The self-play harness defaults to 10,000 deals (~30s). Shorten it while iteratin
 SELFPLAY_DEALS=300 npx vitest run
 ```
 
-`.github/workflows/ci.yml` runs all of it on every push: the dependency patchers' `--check`,
+`.github/workflows/ci.yml` runs all of it on every pull request and every push to `main` (not on pushes
+to other branches): the dependency patchers' `--check`,
 the control-byte scan, the three typechecks, vitest, and the golden corpus replayed in Chromium.
 Nightly it runs the self-play harness over 100,000 deals.
 
 ## What the test suite guarantees
 
-`npm test` — **1013 tests, all passing:**
+`npm test` runs about 1,200 tests. Bela's, and the ones every game shares:
 
 - **Two value systems, context-derived.** A card stores only `suit + rank`; power and points are
   derived from `{ contractType, trumpSuit }`. The same Jack is 20 in trump and 2 outside it.
@@ -279,8 +301,10 @@ Two genuine splits surfaced, and neither is hardcoded:
 
 There are no accounts anywhere. Progress lives on the device under an anonymous MMKV store, and
 online play needs nothing but a websocket. A player types a **nickname** on the home screen — local
-only, sent to the room on join so opponents are not all "Igrač 2" — and that is the entire identity
-model.
+only, sent to the room on join so opponents are not all "Igrač 2". The one other thing that identifies
+anything is a random **installation ID** the app makes once (1.6.0): the server turns it into a one-way
+digest at the door, and blocks, reports and bans name that digest. It is not tied to a person or a
+phone.
 
 That is a deliberate beta choice, not a shortcut: with no accounts the Play **data-safety** form is
 close to "no data collected" and there are no GDPR account obligations to service. Accounts become
@@ -339,14 +363,19 @@ the Bulgarian contracts slot in later without reshaping the engine. v1 plays **s
 ## Progression, and why coins are not a wager
 
 `packages/progression` is pure and unit-tested like the engine: XP per deal and match, a 50-level
-curve, a seven-day daily bonus with streaks, three deterministic daily quests, and cosmetics as the
-only coin sink.
+curve, a seven-day daily bonus with streaks, three deterministic daily quests, and cosmetics and
+table gifts as the only coin sinks.
 
 Coins are **earned rewards, never staked**. Nothing charges an entry fee or splits a pot. That is a
 compliance decision rather than a design accident: a stake-and-pot mechanic is what pushes the IARC
-questionnaire toward a *Simulated Gambling* descriptor and an automatic PEGI 18. A test asserts the
-balance can never fall below its starting value through play alone — only a cosmetic purchase ever
-subtracts coins.
+questionnaire toward a *Simulated Gambling* descriptor and a higher age rating. A test asserts the
+balance can never fall below its starting value through play alone — only a cosmetic or a table gift
+ever subtracts coins.
+
+The casino games do have stakes and pots, which is why they have a currency of their own. **Chips**
+(`chipBalance`, `buyIn`, `cashOut`, `refillChips` in the same package) never turn into coins and coins
+never turn into chips; neither can be bought. Coins therefore stay what the paragraph above says, and
+the rating question is about the chips.
 
 Progress is stored locally with MMKV under an anonymous device id. No accounts in beta, which keeps
 the Play data-safety declaration close to "no data collected".
@@ -356,7 +385,8 @@ the Play data-safety declaration close to "no data collected".
 There is **no free mađarice deck** — Wikimedia's William Tell files are mostly photographs of modern
 Piatnik decks, whose redrawings are still in copyright, and the CC0 packs are all French-suited. So
 all 32 faces are drawn as SVG in `apps/mobile/src/deck`, and the sound kit is synthesised from
-oscillators and filtered noise by `scripts/make-sfx.mjs` (141KB for ten effects). Nothing here needs
+oscillators and filtered noise by `scripts/make-sfx.mjs` (40 effects, 1.4 MB). The new games' cards,
+Osmice's own deck and the French one, are drawn in the app the same way. Nothing here needs
 a licence or an attribution, and both are one command away from being retuned.
 
 ## Driving the device
@@ -406,5 +436,5 @@ Beyond "tap a card", three moments need UI, all already in `PublicView`:
 
 ## Next
 
-`apps/mobile` — the Expo client (New Architecture, Reanimated 4, Gesture Handler, Skia, MMKV)
-against this same `Table`. Then Phase 2 wraps the identical engine in a Colyseus room.
+What is built, what is left and what waits for a decision is in one place: the status at the top of
+[docs/multi-game-plan.md](docs/multi-game-plan.md).

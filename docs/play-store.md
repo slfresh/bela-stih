@@ -4,6 +4,19 @@ Everything for the Console, in order. Form answers live in
 [compliance-checklist.md](compliance-checklist.md) — this file is the
 click-path plus the copy-paste texts and assets.
 
+**Where things stand (25 December 2026).** Published: 1.6.1, version code 35,
+Bela only, on the internal and the closed testing (alpha) tracks; production is
+empty ([release-2026-10-12.md](release-2026-10-12.md)). The version with five
+games is built but not published. **The next upload needs version code 36 or
+higher**: 35 is taken, and in October Play rejected a reused code. Set it in `apps/mobile/app.json`; an EAS production build raises its own remote counter
+instead, so read the code off the finished bundle.
+
+Before a build with Texas Hold'em, Blackjack or Baccarat goes to **any** track,
+the owner decides whether to ship Bela + Osmice first or all five
+([compliance-checklist.md](compliance-checklist.md), "Open decision"). The texts
+and forms below are for a build without the casino games; section 2a is what
+changes with them.
+
 ## 0. One-time: the developer account
 
 play.google.com/console → sign in with your Google account → **Personal**
@@ -59,6 +72,37 @@ No account. No ads. No purchases — coins are earned by playing only, and can
 never be bought or cashed out.
 ```
 
+### 2a. Drafts for the version with more games (not published)
+
+Use these only with a build that has these games. Names of other companies' card
+games stay out of the text.
+
+**Bela + Osmice** - add this line to the full description, the rest stays:
+
+- hr: `• Nova igra: Osmice, za 2 do 6 igrača, s vlastitim špilom`
+- en: `• New game: Osmice, for 2 to 6 players, with a deck of its own`
+
+**All five** - the line above, and this paragraph before "Bez prijave" /
+"No account":
+
+```
+Uz Belu i Osmice: Texas Hold'em, Blackjack i Baccarat, samo za žetone za igru.
+Nema pravog novca i nema nagrada. Žetoni se ne mogu kupiti, unovčiti ni
+zamijeniti za novčiće. Uspjeh u ovoj igri ne znači uspjeh u kockanju za pravi
+novac. Za odrasle.
+```
+
+```
+Beside Bela and Osmice: Texas Hold'em, Blackjack and Baccarat, for play chips
+only. No real money and no prizes. Chips can never be bought, cashed out or
+exchanged for coins. Success in this game does not mean success at real-money
+gambling. For adults.
+```
+
+The screenshots have to show the build they come with: the set below is Bela
+only. What Play requires in the text of an app with simulated gambling: check in
+Play Console.
+
 **Assets** (all in `apps/mobile/store/` + screenshots below):
 - App icon 512×512: `store/icon-512.png`
 - Feature graphic 1024×500: `store/feature-graphic.png`
@@ -76,9 +120,16 @@ never be bought or cashed out.
 Work through Console → App content, with the answers from
 [compliance-checklist.md](compliance-checklist.md): Data safety (ephemeral →
 "No data collected" badge), no account-deletion (no accounts), UGC
-questionnaire (nicknames + fixed emotes + fixed gifts, ephemeral,
-leave-table), IARC ("users interact" = yes, all gambling = no), target
-audience **13+**, **non-trader** DSA declaration, no ads.
+questionnaire (nicknames + fixed emotes + fixed gifts + voice messages,
+ephemeral, leave-table; hide, block and report in the app), IARC ("users
+interact" = yes, all gambling = no), target audience **13+**, **non-trader** DSA
+declaration, no ads.
+
+**With the casino games in the build** three of those change: IARC "simulated
+gambling" = **yes**, target audience **adults only**, and the store text (2a).
+Do all three before the build reaches any track, testing included. Data safety
+stays as it is. Osmice alone changes none of these answers; in the user-content
+questionnaire only the number of others who see a name grows (up to 5).
 
 **Before 1.3.0 goes to any track:** re-answer the UGC and IARC
 questionnaires as prepared in the compliance checklist ("1.3.0 IARC
@@ -87,12 +138,40 @@ before promoting.
 
 ### Release notes
 
+Next version (DRAFT, not published; version code 36 or higher; for Bela + Osmice - the casino games are left out on purpose, see 2a) -
+- hr: *Nova igra: Osmice, za 2 do 6 igrača, protiv botova ili online s
+  prijateljima i u brzoj igri. Ista poveznica ili šifra vodi za pravi stol,
+  koja god igra bila. Jaki bot u Beli sada bolje surađuje s partnerom.*
+- sr: *Нова игра: Осмице, за 2 до 6 играча, против ботова или онлајн са
+  пријатељима и у брзој игри. Иста веза или шифра води за прави сто, која год
+  игра била. Јаки бот у Бели сада боље сарађује са партнером.*
+- en: *New game: Osmice, for 2 to 6 players, against bots or online with
+  friends and in quick play. One link or code opens the right table, whatever
+  the game. The hard bot in Bela now works better with its partner.*
+
+Next version, all five games (DRAFT, not published; only after the forms are redone) -
+- hr: *Nove igre uz Belu: Osmice za 2 do 6 igrača te Texas Hold'em, Blackjack i
+  Baccarat za žetone za igru: bez pravog novca i bez nagrada, žetoni se ne mogu
+  kupiti ni unovčiti. Sve se igra protiv botova ili online. Ista poveznica ili
+  šifra vodi za pravi stol, koja god igra bila. Jaki bot u Beli sada bolje
+  surađuje s partnerom.*
+- sr: *Нове игре уз Белу: Осмице за 2 до 6 играча и Тексас холдем, Блекџек и
+  Бакара за жетоне за игру: без правог новца и без награда, жетони не могу да се
+  купе ни уновче. Све се игра против ботова или онлајн. Иста веза или шифра води
+  за прави сто, која год игра била. Јаки бот у Бели сада боље сарађује са
+  партнером.*
+- en: *New games beside Bela: Osmice for 2 to 6 players, and Texas Hold'em,
+  Blackjack and Baccarat for play chips: no real money, no prizes, and chips can
+  never be bought or cashed out. All of them against bots or online. One link or
+  code opens the right table, whatever the game. The hard bot in Bela now works
+  better with its partner.*
+
 1.6.1 (versionCode 35: combines the 1.6.0 fixes, new game features and the
 previously local large-text/display-zoom fixes; code 33 was used on a test phone) -
 - Added configurable bot strength, the optional double-win rule, and a Statistics
   screen with lifetime and head-to-head results. Online bot strength and the
-  double-win rule also require the corresponding server update; this release
-  does not deploy the server.
+  double-win rule also require the corresponding server update, which was
+  deployed the same day (12 October 2026).
 - hr: *Bolji raspored uz povećana slova i zum zaslona. Karte i tipke za igru
   ostaju dostupne, a informacije o partiji možeš pomicati. Početni zaslon
   prilagođava raspored kada nema dovoljno mjesta.*
@@ -263,11 +342,22 @@ Internal testing goes out without notes. For closed testing and production:
 
 ## 4. Upload the build
 
-The signed AAB comes from `bash scripts/build-android.sh`, and only from
-there: it is the one path that reads the finished bundle back and refuses a
-build whose report address is still the placeholder, whose server URL is wrong
-or whose audio patch did not take. (An EAS cloud build - `npx eas-cli build -p
-android` - runs none of those checks, so it is not the way this app ships.)
+Two ways to a signed AAB:
+
+- **`bash scripts/build-android.sh`**, on this PC: the preferred one. It reads
+  the finished bundle back and refuses a build whose report address is still the
+  placeholder, whose server URL is wrong or whose audio patch did not take, and
+  it keeps the source map (`apps/mobile/sourcemaps/`) a crash report is read
+  with.
+- **An EAS cloud build**, as 1.6.1 / 35 was made. It runs none of those checks
+  and keeps no source map here, so download the AAB and check it by hand as
+  [release-2026-10-12.md](release-2026-10-12.md) lists, with
+  `scripts/verify-artifact.py`.
+
+Without `apps/mobile/credentials/` on the machine the local build is signed with
+the debug key and Play refuses it: check the signature before uploading.
+
+Then put the AAB on a track by hand:
 Console → Testing →
 **Internal testing** → create release → upload the `.aab` → add your own
 Google account as tester → install via the opt-in link and sanity-check.
@@ -279,8 +369,8 @@ continuous days** before Console unlocks the production application.
 ## 5. App Links fingerprint (after first upload)
 
 Console → Setup → App integrity → App signing → copy the **SHA-256
-certificate fingerprint** → paste into
-`deploy/site/.well-known/assetlinks.json` over the placeholder (keep the
+certificate fingerprint** → check it is among the ones in
+`deploy/site/.well-known/assetlinks.json` and add it if not (keep the
 upload-key entry too — both may be listed) → redeploy
 (`bash scripts/deploy-server.sh root@167.233.205.118 belastih.com`). This
 makes `https://belastih.com/join/…` links open the app directly on Android 12+.
@@ -291,17 +381,21 @@ makes `https://belastih.com/join/…` links open the app directly on Android 12+
   passwords in `keystore.properties` next to it. **Back this folder up**
   (password manager / USB stick). Losing it is recoverable via Play support,
   but painful. Never commit it to a public repo.
-- EAS builds use it via `credentials.json` (`credentialsSource: "local"`).
-- Local release builds work too (`./gradlew bundleRelease` with
-  `EXPO_PUBLIC_SERVER_URL=wss://belastih.com` exported) — the signing config
-  in `android/app/build.gradle` reads the same keystore, but that edit is
-  wiped by `expo prebuild` and must be re-applied (or just use EAS).
+- EAS production builds use the credentials stored at EAS
+  (`credentialsSource: "remote"` in `apps/mobile/eas.json`).
+- Local release builds read the keystore folder above;
+  `apps/mobile/plugins/withUploadSigning.js` puts the signing config back after
+  every `expo prebuild`, so nothing is edited by hand.
 - Colyseus versions stay pinned in lockstep: 0.16.22 client + server.
 
 ## 7. Before the production application
 
 - Re-run the on-device pass with the **release** build (install the internal-
   testing version from Play, not the dev APK): offline deal, online match on
-  mobile data, invite link, emotes, shop, language switch.
+  mobile data, invite link, emotes, shop, language switch. With the new games
+  in the build: a table of each against bots and online, a link to an Osmice
+  table, hide / block / report there, leaving and coming back mid-match.
+- **Server first**: deploy the server that knows the new games before the app
+  that asks for them ([deploy.md](deploy.md)).
 - OSS notices page (see compliance checklist release gates).
 - UptimeRobot on `https://belastih.com/health` if not yet done.

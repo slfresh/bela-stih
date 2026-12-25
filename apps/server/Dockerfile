@@ -12,10 +12,18 @@ ENV NODE_ENV=production
 
 # Manifests first, so dependency layers cache across source-only changes.
 COPY package.json package-lock.json tsconfig.json ./
+# One line per package the server needs (apps/mobile/test/server-packaging.test.ts checks them).
 COPY packages/shared-types/package.json packages/shared-types/
 COPY packages/engine/package.json packages/engine/
 COPY packages/bots/package.json packages/bots/
 COPY packages/table/package.json packages/table/
+COPY packages/game-core/package.json packages/game-core/
+COPY packages/cards/package.json packages/cards/
+COPY packages/games/bela/package.json packages/games/bela/
+COPY packages/games/osmice/package.json packages/games/osmice/
+COPY packages/games/baccarat/package.json packages/games/baccarat/
+COPY packages/games/blackjack/package.json packages/games/blackjack/
+COPY packages/games/holdem/package.json packages/games/holdem/
 COPY apps/server/package.json apps/server/
 
 # `install` rather than `ci`: only the server's slice of the workspace tree is
@@ -28,6 +36,9 @@ COPY packages/shared-types packages/shared-types
 COPY packages/engine packages/engine
 COPY packages/bots packages/bots
 COPY packages/table packages/table
+COPY packages/game-core packages/game-core
+COPY packages/cards packages/cards
+COPY packages/games packages/games
 COPY apps/server apps/server
 
 # Which commit this image is: /health reports it, and the image is tagged by

@@ -1,9 +1,15 @@
 # Compliance checklist
 
 Result of the 2026-08-29 four-area audit (GDPR, Play policy, gambling/consumer
-law, IP), with every claim adversarially verified against the code. Status:
-**clear to launch** — the items below are the paperwork and form answers that
-keep it that way.
+law, IP), with every claim adversarially verified against the code. Status for
+the Bela-only app that is published (1.6.1): **clear to launch** — the items
+below are the paperwork and form answers that keep it that way.
+
+The version with five games (Bela, Osmice, Texas Hold'em, Blackjack, Baccarat)
+is built but **neither deployed nor published**, and that audit did not look at
+the casino games. Read "Casino tables" and "Open decision" at the end before a
+build with them goes to any track. What this file says about Play's own rules
+and ratings is our reading: check it in Play Console.
 
 ## Already handled in the repo
 
@@ -19,9 +25,11 @@ keep it that way.
   stored" holds for logs too. No Caddy access logging, no server-side
   per-connection logging, no database.
 - Coin economy invariants (earned-only, non-redeemable, no stakes) — keep
-  these four facts true and gambling law stays entirely out of scope.
+  these facts true and, for Bela and Osmice, gambling law stays out of scope.
+  The casino games stake play chips and were not part of that finding.
 - Guardrail test (1.5.2, `apps/mobile/test/guardrails.test.ts`): no billing,
-  ads or crash-reporting SDK among the app's dependencies, the store copy and
+  ads or crash-reporting SDK among the dependencies of any workspace, the
+  games' own packages included, the store copy and
   the privacy page still say coins are never bought, a crash report goes to
   the player's clipboard and nowhere else, the release ships arm-only with
   its permissions checked by `scripts/verify-artifact.py` (the merged
@@ -44,7 +52,9 @@ keep it that way.
   time and version - nothing sent to the game server). The rules of conduct
   are stated and linked (belastih.com/#pravila) under the nickname field,
   the only place user content is created. Reported nicknames are acted on
-  through the server's name filter (apps/server/src/names.ts).
+  through the server's name filter (apps/server/src/names.ts). The tables of
+  the new games offer the same three answers - hide, block, report - in their
+  own player sheet (`apps/mobile/src/games/PlayerSheet.tsx`).
 - Voice messages (1.5.0): push-to-talk clips, at most 15 s, recorded only
   while the player holds the mic button - or, from 1.5.1 and only if chosen in
   Settings, between two taps on it, with a cross to throw a take away
@@ -63,6 +73,17 @@ keep it that way.
   fact of a play inside a match (App interactions, already declared as
   processed ephemerally): no Data safety or IARC change; the privacy page says
   so in one clause. From 1.6.0 a receipt means the clip was heard to the END.
+- One door for every game: blocking, bans, maintenance, the oldest app
+  admitted, one seat per network at a public table and strangers' voice off
+  until asked for all live in the shared room
+  (`apps/server/src/room/GameRoom.ts`), not in Bela's, so no game is a way
+  around them (`smoke:door` tries each game's for all but the last two, which
+  `smoke:identity` tries at Bela's table on the same code; the codes are in
+  [deploy.md](deploy.md), "What the door says"). One game can be closed online
+  alone with `gamesOff` in config.json.
+- What the new games send is what Bela sends: nickname, avatar, moves, the
+  install ID and block list below, the app's version and which games it plays.
+  Nothing new is collected or stored, so the Data safety answers do not change.
 - Identity without accounts (1.6.0): the app makes itself a random install ID
   (16 bytes, once, kept on the device) and sends it at every join with the
   IDs the player has blocked. At the door the server replaces the ID with a
@@ -112,12 +133,15 @@ keep it that way.
 - [ ] **One-page processing record (ROPA, Art. 30)** — save this with the DPA:
       *Controller: [full name], Croatia, slavkogrbic25@gmail.com. Activity:
       hosting online card-game matches. Data: self-chosen nickname, avatar id,
-      game moves, voice messages the player records (1.5.0), IP address.
+      game moves, voice messages the player records (1.5.0), a random
+      installation ID and the player's block list (1.6.0), IP address.
       Subjects: players. Recipients: Hetzner Online
       GmbH (processor, Germany). Transfers outside EU: none. Retention: match
       duration in memory; voice clips (1.5.0) only while relayed, never
-      stored; container logs ≤ a few days by rotation. Security:
-      TLS, firewall (22/80/443 only), no persistence, no database.*
+      stored; the digest of a banned installation's ID until the ban is
+      lifted; container logs ≤ a few days by rotation. Security:
+      TLS, firewall (22/80/443 only), no database; the ban list is the only
+      thing kept, in a file only the game server reads.*
       *Second activity (1.3.1): handling player reports received by e-mail.
       Data: reported nickname, the digest of that player's installation ID
       (1.6.0), table code, time, app version, the reporter's e-mail address
@@ -141,6 +165,9 @@ where the forward is changed.
 
 ## Play Console answers (at listing time)
 
+These are the answers for a build **without** the casino games, which is what is
+published. With them, IARC and the target audience change: see "Casino tables".
+
 - **Data safety form**: nickname/avatar/moves are transmitted but qualify for
   the **ephemeral processing** carve-out (in-memory, only as long as the
   match) → declare the flow inside the form; the public badge honestly shows
@@ -155,7 +182,8 @@ where the forward is changed.
 - **Privacy policy URL**: `https://belastih.com`.
 - **Account deletion policy**: N/A — the app has no accounts.
 - **UGC questionnaire**: answer truthfully — users choose a display name shown
-  to 3 other players per match and can send emotes from a fixed list and
+  to the other players at the table (3 at Bela, up to 5 at Osmice, up to 8 at
+  the casino games) and can send emotes from a fixed list and
   gifts from a fixed 15-item list; no free-text chat; from 1.5.0 short voice
   messages (≤ 15 s, push-to-talk) to the other players at the table, relayed
   and never stored, with per-player mute, hide and report; content is
@@ -165,7 +193,8 @@ where the forward is changed.
   server-side.
 - **IARC content rating**: answer **"users interact" = yes** (nicknames +
   emotes + gifts with strangers; from 1.5.0 also voice messages between
-  players, strangers included - re-answer before 1.5.0 ships). Answer **no** to every gambling question —
+  players, strangers included - re-answer before 1.5.0 ships). In a build
+  without the casino games, answer **no** to every gambling question —
   nothing is wagered, coins cannot be bought or cashed out. Expected rating:
   low (PEGI 3/7 tier with an "interaction" notice). From 1.3.0 see the
   re-answer below: three gifts are drinks.
@@ -178,8 +207,9 @@ Content rating → start a new questionnaire and answer:
 
 - **Alcohol, tobacco or drugs — references or depictions: YES**, alcohol,
   shown as a gift icon; no use by characters, no encouragement.
-- **Gambling / simulated gambling: NO** to every question — no wagering,
-  coins are never bought or cashed out, gifts cost a fixed price.
+- **Gambling / simulated gambling: NO** to every question, as long as the
+  build has no casino games — no wagering, coins are never bought or cashed
+  out, gifts cost a fixed price.
 - **Loot boxes / random items for purchase: NO** — every gift is picked, never
   drawn.
 - **Users interact: YES** (nicknames, emotes and gifts between strangers).
@@ -190,7 +220,8 @@ the new certificate before promoting 1.3.0. If the rating would cost the
 13+ audience declaration, the drinks come out with one line: filter
 `alcohol: true` out of `GIFTS` in `packages/progression`.
 - **Target audience**: declare **13+** (avoids the Designed-for-Families
-  obligations while staying honest about stranger interaction).
+  obligations while staying honest about stranger interaction) for a build
+  without the casino games; adults only with them.
 - **EU DSA trader declaration**: declare **non-trader** (individual, free app,
   no monetization). Note: adding ANY monetization later flips this to trader,
   which publishes a physical address on the listing.
@@ -226,7 +257,8 @@ the new certificate before promoting 1.3.0. If the rating would cost the
    make the table a real-money game). Pinned by `guardrails.test.ts`.
 2. Coins can never be redeemed or transferred — a gift spends the sender's
    coins and credits no one.
-3. Nothing of value is staked on a match outcome.
+3. Nothing of value is staked on a match outcome. Casino tables stake play
+   chips, which are worth nothing outside them (invariant 7).
 4. No accounts / no server-side storage of player data (until the sign-in
    phase, which re-opens the data-safety and deletion questions by design).
 5. No free-TEXT channels between players (nicknames stay the only free text,
@@ -237,36 +269,69 @@ the new certificate before promoting 1.3.0. If the rating would cost the
 6. Hiding is device-local and a report is the player's own e-mail: neither
    ever reaches the game server. A server-side report endpoint would re-open
    the Data safety form and the privacy page.
+7. Chips can never be bought or cashed out, never exchanged for coins and never
+   won as coins: chips and coins have no way into each other, in either
+   direction, and a casino result pays no coins, no XP and no quest.
 
 ## Casino tables (Texas Hold'em, Blackjack, Baccarat) — re-answer BEFORE they reach any track
 
-Decided with the owner (2026-11): the casino games ship, and the app accepts
-the rating that comes with them. What changes, and what must stay true:
+The owner accepted, in November 2026, that these games ship and that the app
+takes the rating that comes with them. *When* is still open: see the next
+section. What changes, and what must stay true:
 
 - **Chips are staked; coins never are.** The casino games stake *play chips*
   (`packages/progression`: `chipBalance`, `buyIn`, `cashOut`,
   `refillChips`). They cannot be bought, cannot be converted to or from
-  coins, carry no prize, and top back up to 2,000 once a day. Tests pin both
-  directions (`packages/progression/test/progression.test.ts`, "play-money
-  chips"). Coins keep every invariant above. Do not add a chip purchase, a
+  coins, carry no prize, and once a day a balance under 2,000 goes back up to
+  2,000. Tests pin both directions
+  (`packages/progression/test/progression.test.ts`, "play-money chips").
+  Coins keep every invariant above. Do not add a chip purchase, a
   chip-for-coin exchange or a prize of any kind: that is the line between
   simulated gambling and gambling.
+- **A casino result pays nothing.** Hold'em, Blackjack and Baccarat count in
+  the statistics only: no coins, no XP, and a win does not count for the
+  "win a match" quest, which pays coins. Osmice pays like Bela, because nothing
+  is staked at it (`REWARDED_GAMES` in `packages/progression`).
 - **The app says so where it matters.** Home's casino panel, every casino
   table's header and each casino game's rules sheet carry the same line:
   play chips only, never bought, never exchanged for coins or money, topped
   up every day.
 - **IARC: answer "simulated gambling" = YES** (the games let players bet
-  play currency on games of chance and skill). Expect a higher age rating
-  with a Simulated Gambling descriptor in every IARC region; read the
-  certificate the questionnaire returns rather than assuming a number.
-- **Play Console:** declare the app's target audience as adults only
-  (simulated gambling must not target children), keep it out of the
-  Families programme, and say "play chips, no real money, no prizes" in the
-  store description. The Data safety form does not change: chips live on the
-  device like coins, and the server stores nothing.
+  play currency on games of chance and skill). Expect a higher age rating;
+  read the certificate the questionnaire returns rather than assuming a number.
+- **Target audience: adults only**, and out of the Families programme. What Play
+  asks of an app with simulated gambling, and in which countries: check in Play
+  Console before submitting.
+- **The store text must say it**: "play chips, no real money, no prizes"
+  ([play-store.md](play-store.md) has both versions of the text).
+- **The Data safety form does not change**: chips live on the device like
+  coins, and the server stores nothing.
 - **Online casino tables** use each table's own stack; the server knows no
   balance (there are no accounts). A seat's app settles its own balance on
   standing up, exactly as offline.
 - **Osmice** (the shedding game) stakes nothing and changes no answer. Its
   deck, names and art are this app's own; keep the store text from naming or
   comparing it to any trademarked card game.
+
+## Open decision: Bela + Osmice first, or all five games
+
+For the owner; nothing is decided or submitted.
+
+| | Bela + Osmice first | All five at once |
+| --- | --- | --- |
+| Simulated gambling (IARC) | no | yes |
+| Target audience | 13+, the answer above | adults only |
+| Who feels it | nobody new | Bela's players too: it is one listing with one rating |
+| Forms to redo | read them again; nothing here should change them | IARC, target audience, store text, before any track gets the build |
+| Work left in the app | hide the casino games in that build (below) | none for this |
+
+- **`gamesOff` is not enough for the first column.** It closes the online tables
+  only. The casino panel stays on Home and the games still play against bots, so
+  the honest answer to "simulated gambling" would still be yes. A Bela + Osmice
+  build needs the panel left out of the app itself; no switch does that today.
+- **The web version** at belastih.com/igra has no store rating around it and no
+  age question. Building it from this version puts the casino games there for
+  anyone. Decide that separately.
+- The app asks nobody's age. Whether it must: check in Play Console.
+- **iOS**: nothing is submitted. The App Store has an age rating questionnaire of
+  its own, and the same choice applies ([ios-eas.md](ios-eas.md)).
