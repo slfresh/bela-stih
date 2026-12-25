@@ -14,6 +14,9 @@ import { playerKey, shownName, strangersAt } from './players';
 import { PlayerSheet } from './PlayerSheet';
 import { InviteCode } from './InviteCode';
 import { OnlineBanner, OnlineOverlay } from './OnlineOverlay';
+import { SeatTalkProvider } from './SeatTalk';
+import { TalkButtons, TalkSheet, talkWords, VoiceQuestions } from './TalkSheet';
+import { useTableTalk, type TalkSink } from './useTableTalk';
 import { TableBannerProvider } from './TableBanner';
 import { STORE_URL } from '../net/OnlineGame';
 import { retryHelps } from '../net/trouble';
@@ -114,6 +117,12 @@ export function OnlineTable({
     const key = playerKey(p);
     setHidden((cur) => (on ? [...cur.filter((k) => k !== key), key] : cur.filter((k) => k !== key)));
   }, []);
+  // And those only muted: fine to see, not to hear.
+  const [muted, setMuted] = useState<readonly string[]>([]);
+  const mute = useCallback((p: NetPlayer, on: boolean) => {
+    const key = playerKey(p);
+    setMuted((cur) => (on ? [...cur.filter((k) => k !== key), key] : cur.filter((k) => k !== key)));
+  }, []);
   const retry = useCallback(
     (code: string | null) => {
       setAffordable(game === null || canSit(game));
@@ -134,6 +143,8 @@ export function OnlineTable({
       lang={lang}
       hidden={hidden}
       onHide={hide}
+      muted={muted}
+      onMute={mute}
       onBelaCode={onBelaCode}
       onExit={onExit}
       onRetry={retry}
@@ -207,6 +218,8 @@ function Connected({
   lang,
   hidden,
   onHide,
+  muted,
+  onMute,
   onBelaCode,
   onExit,
   onRetry,
@@ -220,6 +233,9 @@ function Connected({
   /** Who is hidden on this device (playerKey), and hiding or showing somebody. */
   hidden: readonly string[];
   onHide: (p: NetPlayer, on: boolean) => void;
+  /** Whose voice messages are off on this device, and switching one off or on. */
+  muted: readonly string[];
+  onMute: (p: NetPlayer, on: boolean) => void;
   onBelaCode?: (code: string) => void;
   onExit: () => void;
   /** Try again: with a code, back into that table; without, the way this screen first came in. */
@@ -239,7 +255,8 @@ function Connected({
   // Joined by code, the room name does not matter (a code reaches its table
   // under any name), but the games do: a code for a table of any other game
   // (a friend's Bela table) is turned away rather than seated.
-  const net = useNetSession<AnyGame>(ROOMS[asked ?? 'osmice'], how, me, asked === null ? ONLINE_GAMES : [asked], gate.deliver);
+  const sink = useRef<TalkSink | null>(null);
+  const net = useNetSession<AnyGame>(ROOMS[asked ?? 'osmice'], how, me, asked === null ? ONLINE_GAMES : [asked], gate.deliver, { voice: settings.voice, sink });
   const game = (asked ?? (net.game as OtherGame | null)) as OtherGame | null;
   // A new function each render, and the tables' back guards follow it (see below).
   const leave = () => {
@@ -278,38 +295,6 @@ function Connected({
     else gate.close();
   });
 
-  // Hide, block or report: about one player, or first asking which.
-  const strangers = strangersAt(net.players, net.mySeat);
-  const [sheet, setSheet] = useState<{ who: NetPlayer | null } | null>(null);
-  const sheetOpen = sheet !== null && net.status !== 'failed' && !cannotSit;
-  // Back (the browser's; on Android the sheet is a window of its own) closes
-  // the sheet first. After every commit, because there is one slot and the
-  // table under the sheet takes it again whenever its own guard changes; it
-  // takes it back as the sheet closes, on the fresh `leave` that render hands it.
-  useEffect(() => {
-    if (!sheetOpen) return;
-    const guard = () => {
-      setSheet(null);
-      return true;
-    };
-    setBackGuard(guard);
-    return () => clearBackGuard(guard);
-  });
-  const playerSheet = sheetOpen ? (
-    <PlayerSheet
-      lang={lang}
-      players={strangers}
-      who={sheet.who}
-      hidden={hidden}
-      code={net.code ?? ''}
-      ground={roomStyle().page}
-      reduced={reduced}
-      onPick={(who) => setSheet({ who })}
-      onHide={onHide}
-      onClose={() => setSheet(null)}
-    />
-  ) : null;
-
   // The people at the table, as the room names them; empty and bot seats wear a house character.
   const people: Person[] = useMemo(() => {
     const house = AVATAR_IDS.filter((a) => a !== profile.selectedAvatar);
@@ -328,6 +313,52 @@ function Connected({
       return { name, avatar };
     });
   }, [net.players, net.seatCount, net.mySeat, profile.selectedAvatar, ui, settings.nickname, g.you, lang, hidden]);
+
+  const nameOf = (seat: number) => people[seat]?.name ?? '';
+
+  // Emotes, gifts and voice messages. Here rather than at the table, so a clip
+  // sent while the others wait in the lobby is heard too, and a take outlives
+  // the strip its button stands in.
+  const talk = useTableTalk({ net, sink, lang, settings, reduced, atTable, hidden, muted, nameOf });
+  const questions = <VoiceQuestions lang={lang} talk={talk} ground={roomStyle().page} reduced={reduced} />;
+
+  // Hide, block or report: about one player, or first asking which.
+  const strangers = strangersAt(net.players, net.mySeat);
+  const [sheet, setSheet] = useState<{ who: NetPlayer | null } | null>(null);
+  const sheetOpen = sheet !== null && net.status !== 'failed' && !cannotSit;
+  // Saying something: only at the table, and not while it stands still.
+  const [talkOpen, setTalkOpen] = useState(false);
+  const talkUp = talkOpen && atTable && !net.reconnecting && net.hold === null;
+  // Back (the browser's; on Android a sheet is a window of its own) closes
+  // the sheet first. After every commit, because there is one slot and the
+  // table under the sheet takes it again whenever its own guard changes; it
+  // takes it back as the sheet closes, on the fresh `leave` that render hands it.
+  useEffect(() => {
+    if (!sheetOpen && !talkUp) return;
+    const guard = () => {
+      setSheet(null);
+      setTalkOpen(false);
+      return true;
+    };
+    setBackGuard(guard);
+    return () => clearBackGuard(guard);
+  });
+  const playerSheet = sheetOpen ? (
+    <PlayerSheet
+      lang={lang}
+      players={strangers}
+      who={sheet.who}
+      hidden={hidden}
+      muted={muted}
+      code={net.code ?? ''}
+      ground={roomStyle().page}
+      reduced={reduced}
+      onPick={(who) => setSheet({ who })}
+      onHide={onHide}
+      onMute={talk.voiceHere ? onMute : undefined}
+      onClose={() => setSheet(null)}
+    />
+  ) : null;
 
   if (net.status === 'failed') {
     // Trying again helps when the fault was the line or the server, or when
@@ -442,6 +473,7 @@ function Connected({
           <Button label={g.back} testID="back" onPress={leave} />
         </Panel>
         {playerSheet}
+        {questions}
       </Frame>
     );
   }
@@ -451,7 +483,6 @@ function Connected({
   // it here too), and steps out under it for a screen reader, as under its own
   // sheets.
   const held = net.reconnecting || net.hold !== null;
-  const nameOf = (seat: number) => people[seat]?.name ?? '';
   const overlay = held
     ? (askLeave: () => void) => (
         <OnlineOverlay net={net} lang={lang} nameOf={nameOf} onLeave={leave} onAskLeave={askLeave} ground={roomStyle().page} reduced={reduced} />
@@ -463,8 +494,9 @@ function Connected({
   const banner = (
     <View style={styles.strip}>
       <View style={styles.stripLine}>
-        <OnlineBanner net={net} lang={lang} nameOf={nameOf} />
+        <OnlineBanner net={net} lang={lang} nameOf={nameOf} words={talkWords(talk)} />
       </View>
+      <TalkButtons lang={lang} talk={talk} mode={settings.voiceMode} onOpen={() => setTalkOpen(true)} />
       {strangers.length > 0 ? (
         <PressScale
           onPress={() => setSheet({ who: strangers.length === 1 ? strangers[0]! : null })}
@@ -492,33 +524,46 @@ function Connected({
   const mySeat = net.mySeat;
   // Never so here (inLobby has asked), but the compiler cannot see it there.
   if (mySeat === null || game === null) return null;
+  const sheets = (
+    <>
+      {playerSheet}
+      {questions}
+      {talkUp ? (
+        <TalkSheet lang={lang} talk={talk} players={net.players} me={mySeat} nameOf={nameOf} ground={roomStyle().page} reduced={reduced} onClose={() => setTalkOpen(false)} />
+      ) : null}
+    </>
+  );
   if (game === 'osmice') {
     return (
       <View style={styles.fill}>
-        <TableBannerProvider value={banner}>
-          <OsmiceTable settings={settings} players={seats} me={mySeat} people={people} source={sourceFor<typeof OSMICE>()} onExit={leave} overlay={overlay} />
-        </TableBannerProvider>
-        {playerSheet}
+        <SeatTalkProvider value={talk.says}>
+          <TableBannerProvider value={banner}>
+            <OsmiceTable settings={settings} players={seats} me={mySeat} people={people} source={sourceFor<typeof OSMICE>()} onExit={leave} overlay={overlay} />
+          </TableBannerProvider>
+        </SeatTalkProvider>
+        {sheets}
       </View>
     );
   }
   const title = gameName(lang, game);
   return (
     <View style={styles.fill}>
-      <TableBannerProvider value={banner}>
-        <CasinoScreen settings={settings} tableStack={CASINO_STACK[game]} minimum={CASINO_STACK[game]} title={title} onExit={leave} online overlay={overlay} closedByServer={net.closedByServer}>
-          {(p) =>
-            game === 'holdem' ? (
-              <HoldemTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof HOLDEM>()} />
-            ) : game === 'blackjack' ? (
-              <BlackjackTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BLACKJACK>()} />
-            ) : (
-              <BaccaratTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BACCARAT>()} />
-            )
-          }
-        </CasinoScreen>
-      </TableBannerProvider>
-      {playerSheet}
+      <SeatTalkProvider value={talk.says}>
+        <TableBannerProvider value={banner}>
+          <CasinoScreen settings={settings} tableStack={CASINO_STACK[game]} minimum={CASINO_STACK[game]} title={title} onExit={leave} online overlay={overlay} closedByServer={net.closedByServer}>
+            {(p) =>
+              game === 'holdem' ? (
+                <HoldemTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof HOLDEM>()} />
+              ) : game === 'blackjack' ? (
+                <BlackjackTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BLACKJACK>()} />
+              ) : (
+                <BaccaratTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BACCARAT>()} />
+              )
+            }
+          </CasinoScreen>
+        </TableBannerProvider>
+      </SeatTalkProvider>
+      {sheets}
     </View>
   );
 }

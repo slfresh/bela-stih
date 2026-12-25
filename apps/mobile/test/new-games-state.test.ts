@@ -73,7 +73,7 @@ const rt = vi.hoisted(() => {
 });
 
 /** The one profile every tab of a browser shares, and the room the last join opened. */
-const world = vi.hoisted(() => ({ profile: null as unknown, rooms: [] as unknown[], reconnect: null as null | (() => Promise<unknown>), warn: [] as boolean[] }));
+const world = vi.hoisted(() => ({ profile: null as unknown, rooms: [] as unknown[], reconnect: null as null | (() => Promise<unknown>), warn: [] as boolean[], said: [] as string[], heard: [] as unknown[] }));
 
 vi.mock('react', () => rt.react);
 vi.mock('react-native', () => ({
@@ -84,6 +84,7 @@ vi.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   Pressable: 'Pressable',
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  AccessibilityInfo: { announceForAccessibility: (s: string) => void world.said.push(s) },
   useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
 vi.mock('react-native-reanimated', () => ({ default: { View: 'Animated.View' }, FadeIn: { duration: () => 0 }, FadeInDown: { duration: () => 0 } }));
@@ -98,7 +99,7 @@ vi.mock('colyseus.js', () => ({
 vi.mock('../src/net/polyfills', () => ({}));
 vi.mock('../src/net/useNetGame', () => ({ SERVER_URL: 'ws://nowhere.test' }));
 vi.mock('../src/screens/common', () => ({ APP_VERSION: '1.7.0' }));
-vi.mock('../src/storage', () => ({ loadProfile: () => world.profile, saveProfile: (p: unknown) => (world.profile = p), installId: () => 'a'.repeat(32), loadBlocked: () => [] }));
+vi.mock('../src/storage', () => ({ loadProfile: () => world.profile, saveProfile: (p: unknown) => (world.profile = p), installId: () => 'a'.repeat(32), loadBlocked: () => [], conductAccepted: () => false, acceptConduct: () => {} }));
 vi.mock('../src/cosmetics', () => ({ room: () => ({ page: '#000' }) }));
 vi.mock('../src/ui/Button', () => ({ Button: 'Button' }));
 vi.mock('../src/ui/Panel', () => ({ Panel: 'Panel' }));
@@ -107,14 +108,22 @@ vi.mock('../src/ui/ConfirmDialog', () => ({ ConfirmDialog: 'ConfirmDialog' }));
 vi.mock('../src/ui/icons', () => ({ Coin: 'Coin', Star: 'Star' }));
 vi.mock('../src/ui/webBack', () => ({ useLeaveWarning: (active: boolean) => void world.warn.push(active) }));
 vi.mock('../src/games/TableBanner', () => ({ TableBanner: 'TableBanner' }));
+vi.mock('../src/games/SeatTalk', () => ({ SeatFace: 'SeatFace', SeatBubble: 'SeatBubble' }));
 vi.mock('../src/games/osmice/OsmiceCard', () => ({ OsmiceCard: 'OsmiceCard', OSMICE_INK: {} }));
 vi.mock('../src/avatars', () => ({ Avatar: 'Avatar' }));
-vi.mock('../src/audio', () => ({ playSfx: () => {} }));
+vi.mock('../src/audio', () => ({ playSfx: () => {}, setMicDuck: () => {} }));
+vi.mock('../src/remoteConfig', () => ({ useRemoteConfig: () => ({ emotes: true, gifts: true, voice: true, strangerClips: true }) }));
+// The voice hooks are Bela's own, tested with it: here, only what is handed to them.
+vi.mock('../src/voice/useVoicePlayback', () => ({ useVoicePlayback: () => ({ hear: (c: unknown) => void world.heard.push(c), speaking: null, hold: () => {} }) }));
+vi.mock('../src/voice/useVoiceRecorder', () => ({ useVoiceRecorder: () => ({ phase: 'idle', startedAt: 0, note: null, start: async () => void world.heard.push('mic'), finish: async () => {} }) }));
+vi.mock('../src/voice/useVoiceSendStatus', () => ({ useVoiceSendStatus: () => ({ status: null, started: () => {}, echoed: () => {}, heard: () => {}, noted: () => {} }) }));
 vi.mock('../src/haptics', () => ({ buzz: () => {}, pattern: () => {} }));
 vi.mock('../src/anim/useMotionPolicy', () => ({ useMotionPolicy: () => 'reduced' }));
 
 import { useNetSession, type NetSession } from '../src/games/useNetSession';
 import { useLocalSession } from '../src/games/useLocalSession';
+import { useTableTalk, type TalkSink } from '../src/games/useTableTalk';
+import { Lang } from '@belot/i18n';
 import { SECOND_TAP_MS } from '../src/games/secondTap';
 import { CasinoScreen, type TableProps } from '../src/games/casino/CasinoScreen';
 import { OsmiceTable } from '../src/games/osmice/OsmiceGame';
@@ -133,6 +142,8 @@ beforeEach(() => {
   world.rooms = [];
   world.reconnect = null;
   world.warn = [];
+  world.said = [];
+  world.heard = [];
 });
 afterEach(() => {
   rt.unmount();
@@ -504,5 +515,128 @@ describe('leaving a table that waits for a friend', () => {
     o.game.over = true;
     o.draw();
     expect(world.warn.pop()).toBe(false);
+  });
+});
+
+describe('emotes, gifts and voice at an online table', () => {
+  const person = (seat: number, more: object = {}) => ({ seat, name: `P${seat}`, avatar: '', connected: true, bot: false, seesGifts: true, installId: `id${seat}`, ...more });
+  const said: [string, unknown][] = [];
+  const sink = { current: null as TalkSink | null };
+  /** One render of the hook at a table of nine, me at seat 0. */
+  const talk = (over: { hidden?: string[]; muted?: string[]; net?: object } = {}) =>
+    rt.render(() =>
+      useTableTalk({
+        net: { players: Array.from({ length: 9 }, (_, i) => person(i)), mySeat: 0, seatCount: 9, voiceOn: true, voiceOptIn: false, say: (t: string, p: unknown) => void said.push([t, p]), ...over.net } as never,
+        sink,
+        lang: new Lang('en'),
+        settings: { locale: 'en', voice: true, voiceMode: 'hold' } as never,
+        reduced: true,
+        atTable: true,
+        hidden: over.hidden ?? [],
+        muted: over.muted ?? [],
+        nameOf: (s) => `P${s}`,
+      }),
+    );
+  const coins = () => (world.profile as { coins: number }).coins;
+  beforeEach(() => {
+    said.length = 0;
+    world.profile = { ...(world.profile as object), coins: 1000 };
+    vi.useFakeTimers();
+  });
+
+  it('a gift costs nothing when sent and its price once when the room gives it, and the next one waits', () => {
+    const chips = JSON.stringify((world.profile as { chips: unknown }).chips);
+    expect(talk().sendGift!('kava', 'table')).toBe(true);
+    expect(said).toEqual([['gift', { id: 'kava', to: 'table' }]]);
+    expect(coins()).toBe(1000);
+    expect(talk().sendGift!('kava', 3)).toBe(false);
+    const echo = { from: 0, to: [1, 2, 3, 4, 5, 6, 7, 8], id: 'kava' };
+    sink.current!.gift(echo);
+    expect(coins()).toBe(1000 - 8 * 20);
+    // The same word twice is one gift.
+    talk();
+    sink.current!.gift(echo);
+    expect(coins()).toBe(1000 - 8 * 20);
+    expect(JSON.stringify((world.profile as { chips: unknown }).chips)).toBe(chips);
+    expect(talk().sendGift!('kava', 3)).toBe(false);
+    vi.advanceTimersByTime(8001);
+    expect(talk().sendGift!('kava', 3)).toBe(true);
+  });
+
+  it('is never paid for more seats than the price shown, nor for what another player gives', () => {
+    talk().sendGift!('kava', 3);
+    sink.current!.gift({ from: 4, to: [0], id: 'kava' });
+    expect(coins()).toBe(1000);
+    sink.current!.gift({ from: 0, to: [3, 4], id: 'kava' });
+    expect(coins()).toBe(980);
+    expect(world.said).toContain('New gift: Coffee (P4)');
+  });
+
+  it('is not paid for when its line dropped, and is when I left with it on its way', () => {
+    talk().sendGift!('kava', 3);
+    sink.current!.dropped();
+    rt.unmount();
+    expect(coins()).toBe(1000);
+    talk().sendGift!('kava', 3);
+    rt.unmount();
+    expect(coins()).toBe(980);
+  });
+
+  it('shows what is said over its seat for a moment, and nothing of a hidden player', () => {
+    talk();
+    sink.current!.emote({ seat: 8, id: 'bravo' });
+    expect(talk().says.seats[8]!.bubble).toMatchObject({ kind: 'emote', id: 'bravo' });
+    expect(talk({ hidden: ['id8'] }).says.seats[8]!.bubble).toBeNull();
+    vi.advanceTimersByTime(3000);
+    expect(talk().says.seats[8]!.bubble).toBeNull();
+    talk({ hidden: ['id8'] });
+    const before = world.said.length;
+    sink.current!.emote({ seat: 8, id: 'bravo' });
+    sink.current!.gift({ from: 8, to: [2], id: 'kava' });
+    expect(talk({ hidden: ['id8'] }).says.seats).toEqual(Array(9).fill({ gift: null, speaking: false, bubble: null }));
+    expect(world.said.length).toBe(before);
+    // Shown again, their gift is back.
+    expect(talk().says.seats[2]!.gift).toBe('kava');
+  });
+
+  it('plays a clip from anybody but the hidden and the muted', () => {
+    // An MP4's first bytes, which is all the sniffing looks at.
+    const data = new Uint8Array(300);
+    data.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
+    const clip = (from: number) => ({ from, id: from, ms: 900, data });
+    talk({ hidden: ['id5'], muted: ['id6'] });
+    for (const s of [5, 6, 7]) sink.current!.voice(clip(s));
+    expect(world.heard).toMatchObject([{ from: 7, mime: 'audio/mp4' }]);
+  });
+
+  it('records nothing before the rules of conduct are accepted, and asks strangers in only on a yes', async () => {
+    await talk().mic!.start();
+    expect(world.heard).toEqual([]);
+    expect(talk().conductAsk).toBe(true);
+    const open = { net: { voiceOptIn: true } };
+    expect(talk(open).askOptIn).toBe(true);
+    talk(open).answerOptIn(false);
+    expect(talk(open).askOptIn).toBe(false);
+    sink.current!.attached();
+    expect(said).toEqual([]);
+    talk(open).answerOptIn(true);
+    talk(open);
+    sink.current!.attached();
+    expect(said).toEqual([['voiceIn', { on: true }], ['voiceIn', { on: true }]]);
+  });
+
+  it('hears nothing more from a table it has left', async () => {
+    vi.useRealTimers();
+    const got: unknown[] = [];
+    const mine = { current: { emote: (m: unknown) => void got.push(m), players: () => {}, attached: () => {}, dropped: () => {} } as unknown as TalkSink };
+    const net = () => rt.render(() => useNetSession<typeof HOLDEM>('holdem', { kind: 'quick' }, { name: '', avatar: 'fox' }, ['holdem'], undefined, { voice: true, sink: mine }));
+    const room = fakeRoom();
+    world.rooms.push(room);
+    net();
+    await flush();
+    room.say('emote', { seat: 1, id: 'bravo' });
+    net().leave();
+    room.say('emote', { seat: 1, id: 'bravo' });
+    expect(got).toHaveLength(1);
   });
 });

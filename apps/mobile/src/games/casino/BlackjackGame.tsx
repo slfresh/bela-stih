@@ -14,7 +14,7 @@ import { blackjackRiding } from './riding';
 import { othersAfter } from '../source';
 import { useBannerHeight } from '../TableBanner';
 import type { TableSeats } from './CasinoScreen';
-import { Avatar } from '../../avatars';
+import { SeatBubble, SeatFace } from '../SeatTalk';
 import { Button } from '../../ui/Button';
 import { playSfx } from '../../audio';
 import { buzz } from '../../haptics';
@@ -304,7 +304,7 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
       {others.map((seat) => (
         <View key={seat} style={[styles.seat, { width: tileW }, v.turn?.seat === seat && styles.onTurn]}>
           <View style={styles.seatHead}>
-            <Avatar id={people[seat]!.avatar} size={22} />
+            <SeatFace seat={seat} id={people[seat]!.avatar} size={22} />
             <Text style={[styles.seatName, { maxWidth: tileW - 2 * space.xs - 2 - 22 - space.xs }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {people[seat]!.name}
             </Text>
@@ -341,6 +341,7 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
             {/* Chips still riding: a paid hand's stake is already back in (or gone from) the stack. */}
             <ChipPile amount={v.bets[seat]! + (beside ? 0 : v.hands[seat]!.reduce((a, h) => a + (h.result === null ? h.bet : 0), 0))} size={14} />
           </View>
+          <SeatBubble seat={seat} />
         </View>
       ))}
     </View>
@@ -351,7 +352,7 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
       {/* The name on the left, the stack on the right: never read as one phrase. */}
       <View style={styles.boxHead}>
         <View style={styles.who}>
-          <Avatar id={people[me]!.avatar} size={26} />
+          <SeatFace seat={me} id={people[me]!.avatar} size={26} />
           <Text style={styles.meName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {people[me]!.name}
           </Text>
@@ -360,6 +361,7 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
           <ChipDisc value={100} size={16} />
           <Text style={[styles.meStack, num]} maxFontSizeMultiplier={1.3}>{myStack}</Text>
         </View>
+        <SeatBubble seat={me} mine />
       </View>
       <View style={[styles.slot, styles.mySlot, { minHeight: myHandH }]}>
         {myHands.length === 0 ? <ChipPile amount={v.bets[me]!} size={30} /> : null}

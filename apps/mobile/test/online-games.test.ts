@@ -20,7 +20,7 @@ const table = src('src/games/OnlineTable.tsx');
 
 const ID = 'a'.repeat(32);
 const FOE = 'b'.repeat(32);
-const options = joinOptions({ name: 'Mara', avatar: 'fox' }, '1.7.0', ['osmice'], { installId: ID, blocked: [FOE] });
+const options = joinOptions({ name: 'Mara', avatar: 'fox' }, '1.7.0', ['osmice'], { installId: ID, blocked: [FOE] }, true);
 
 /** A client that writes down each knock and refuses the first with `refuse`. */
 function client(refuse?: unknown) {
@@ -72,7 +72,7 @@ describe('every way to a table', () => {
 
   it('is the only way the hook joins, with the stored identity', () => {
     const hook = src('src/games/useNetSession.ts');
-    expect(hook).toMatch(/joinOptions\(me, APP_VERSION, games, \{ installId: installId\(\), blocked: blockedIds\(loadBlocked\(\)\) \}\)/);
+    expect(hook).toMatch(/joinOptions\(me, APP_VERSION, games, \{ installId: installId\(\), blocked: blockedIds\(loadBlocked\(\)\) \}, talk\?\.voice \?\? false\)/);
     expect(hook).toMatch(/openTable<Room>\(client, roomName, how, options\)/);
     expect(hook).not.toMatch(/\.(joinOrCreate|joinById|create)\(/);
   });
@@ -158,7 +158,9 @@ describe('strangers', () => {
     expect(table).toMatch(/onPress=\{\(\) => setSheet\(\{ who: p \}\)\}/);
     expect(table).toMatch(/setSheet\(\{ who: strangers\.length === 1 \? strangers\[0\]! : null \}\)/);
     // The lobby, Osmice, and the casino tables each draw the sheet.
-    expect((table.match(/\{playerSheet\}/g) ?? []).length).toBe(3);
+    // The lobby draws the player sheet itself; the tables with their other sheets.
+    expect((table.match(/\{playerSheet\}/g) ?? []).length).toBe(2);
+    expect((table.match(/\{sheets\}/g) ?? []).length).toBe(2);
   });
 });
 

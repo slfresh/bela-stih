@@ -1,5 +1,5 @@
 import '../net/polyfills';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { AppState } from 'react-native';
 import { Client, type Room } from 'colyseus.js';
 import type { ActionOf, AnyGame, EventOf, ViewOf } from '@belot/game-core';
@@ -11,6 +11,7 @@ import { blockedIds } from '../identity';
 import { joinOptions, openTable, type NetHow } from './netJoin';
 import { isChipTap, useSecondTap } from './secondTap';
 import type { LocalSession } from './useLocalSession';
+import type { TalkSink } from './useTableTalk';
 
 /**
  * One table of a game beyond Bela, online: the same shape `useLocalSession`
@@ -44,6 +45,10 @@ export interface NetPlayer {
   avatar: string;
   connected: boolean;
   bot: boolean;
+  /** The latest gift given to this seat, while its player stays. */
+  gift?: string;
+  /** This seat can be given a gift (absent: an app that cannot draw one). */
+  seesGifts?: true;
 }
 
 /** A table standing still, as the room says it (protocol.ts GameHoldInfo): time LEFT, never a moment. */
@@ -64,6 +69,10 @@ interface RoomMsg {
   nextVotes?: number[];
   rematchVotes?: number[];
   hold?: NetHold;
+  /** Voice messages are on at this table. */
+  voice?: true;
+  /** A public one, where strangers' clips reach only the seats that asked ('voiceIn'). */
+  voiceOptIn?: true;
 }
 
 export interface NetSession<D extends AnyGame> extends Omit<LocalSession<D>, 'view'> {
@@ -121,6 +130,11 @@ export interface NetSession<D extends AnyGame> extends Omit<LocalSession<D>, 'vi
   /** Host, after a match: begin the next one without waiting for every vote. */
   rematchStart(): void;
   leave(): void;
+  /** Voice messages are on here, and (at a public table) wait for this player's yes. */
+  voiceOn: boolean;
+  voiceOptIn: boolean;
+  /** An emote, a gift, a clip: what useTableTalk sends. Nothing while the line is down. */
+  say(type: string, payload: unknown): void;
   error: string | null;
 }
 
@@ -150,6 +164,8 @@ export function useNetSession<D extends AnyGame>(
   /** The games this screen can seat its player at: a table of any other game turns the join away. */
   games: readonly string[],
   onEvent?: (e: EventOf<D>, view: ViewOf<D>) => void,
+  /** Emotes, gifts and voice go here (useTableTalk); `voice` is whether this player has voice messages on. */
+  talk?: { voice: boolean; sink: MutableRefObject<TalkSink | null> },
 ): NetSession<D> {
   const roomRef = useRef<Room | null>(null);
   const [view, setView] = useState<ViewOf<D> | null>(null);
@@ -184,7 +200,7 @@ export function useNetSession<D extends AnyGame>(
     let alive = true;
     let retrying = false;
     // Read at each connection: somebody blocked at the last table counts at this one.
-    const options = joinOptions(me, APP_VERSION, games, { installId: installId(), blocked: blockedIds(loadBlocked()) });
+    const options = joinOptions(me, APP_VERSION, games, { installId: installId(), blocked: blockedIds(loadBlocked()) }, talk?.voice ?? false);
 
     const fail = (t: NetTrouble, err?: unknown) => {
       if (!alive) return;
@@ -222,6 +238,7 @@ export function useNetSession<D extends AnyGame>(
         setMsg(m);
         setReceivedAt(Date.now());
         setStatus(m.status);
+        talk?.sink.current?.players(m.players);
         if (m.status !== 'waiting') setStarted(true);
         // The view came first (publish sends it ahead of this), so even the
         // first round's deal, which arrives with the message that starts the
@@ -233,12 +250,21 @@ export function useNetSession<D extends AnyGame>(
         sentAt.current = null;
         setError(m.reason ?? 'error');
       });
+      // Only while this is the table we are at: a message still queued on a
+      // socket we have left draws nothing, sounds nothing and bills nothing.
+      for (const kind of ['emote', 'gift', 'voice', 'voiceHeard'] as const) {
+        room.onMessage(kind, (m: unknown) => {
+          if (roomRef.current === room) talk?.sink.current?.[kind](m);
+        });
+      }
       room.onMessage('*', () => {});
+      talk?.sink.current?.attached();
       room.onLeave((closeCode) => {
         if (roomRef.current !== room) return; // we left on purpose
         roomRef.current = null;
         sentAt.current = null;
         if (!alive) return;
+        talk?.sink.current?.dropped();
         // Sent away by the room itself: nothing to walk back into. Joining,
         // that is a full table turning the last joiner out; once seated, it is
         // the room closing on everybody (a server shutting down for a deploy
@@ -406,6 +432,9 @@ export function useNetSession<D extends AnyGame>(
     rematchVotes: msg?.rematchVotes ?? [],
     hold,
     closedByServer,
+    voiceOn: msg?.voice === true,
+    voiceOptIn: msg?.voiceOptIn === true,
+    say: send,
     start: () => send('start'),
     playOn: () => send('playOn'),
     resume: () => send('resume'),

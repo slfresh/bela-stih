@@ -12,7 +12,7 @@ import { tablePeople } from './people';
 import { holdemRiding } from './riding';
 import { othersAfter } from '../source';
 import type { TableSeats } from './CasinoScreen';
-import { Avatar } from '../../avatars';
+import { SeatBubble, SeatFace } from '../SeatTalk';
 import { Button } from '../../ui/Button';
 import { playSfx } from '../../audio';
 import { loadProfile, saveProfile, type Settings } from '../../storage';
@@ -326,56 +326,59 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
     // Cards shown down stay on show even when they lost the seat its last chip.
     const cards = shown ? shown.hole : p.status === 'out' || p.status === 'folded' ? [] : p.hole.length > 0 ? p.hole : [null, null];
     return (
-      <View
-        key={seat}
-        accessible
-        accessibilityLabel={seatSaid(seat)}
-        style={[
-          styles.seat,
-          { width: tileW },
-          v.toAct === seat && styles.onTurn,
-          netOf(seat) > 0 && styles.won,
-          (p.status === 'folded' || (p.status === 'out' && !shown)) && styles.dim,
-        ]}
-      >
-        {compact ? (
-          // Two rows of these have to fit above the board on a small phone,
-          // or above the bar on one on its side: the stack goes up beside the
-          // face, a line saved on every tile.
-          <>
-            <View style={styles.seatHead}>
-              <Avatar id={people[seat]!.avatar} size={18} />
-              {stackOf(seat)}
-            </View>
-            <View style={[styles.seatHead, styles.narrow]}>
-              {v.button === seat ? <Text style={styles.button} maxFontSizeMultiplier={1.3}>{t.button}</Text> : null}
-              <Text style={[styles.seatName, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+      // The bubble beside the tile, not in it: a folded player's tile is dimmed, what they say is not.
+      <View key={seat} style={{ width: tileW }}>
+        <View
+          accessible
+          accessibilityLabel={seatSaid(seat)}
+          style={[
+            styles.seat,
+            { width: tileW },
+            v.toAct === seat && styles.onTurn,
+            netOf(seat) > 0 && styles.won,
+            (p.status === 'folded' || (p.status === 'out' && !shown)) && styles.dim,
+          ]}
+        >
+          {compact ? (
+            // Two rows of these have to fit above the board on a small phone,
+            // or above the bar on one on its side: the stack goes up beside the
+            // face, a line saved on every tile.
+            <>
+              <View style={styles.seatHead}>
+                <SeatFace seat={seat} id={people[seat]!.avatar} size={18} />
+                {stackOf(seat)}
+              </View>
+              <View style={[styles.seatHead, styles.narrow]}>
+                {v.button === seat ? <Text style={styles.button} maxFontSizeMultiplier={1.3}>{t.button}</Text> : null}
+                <Text style={[styles.seatName, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                  {people[seat]!.name}
+                </Text>
+              </View>
+            </>
+          ) : (
+            <>
+              <View style={styles.seatHead}>
+                <SeatFace seat={seat} id={people[seat]!.avatar} size={22} />
+                {v.button === seat ? <Text style={styles.button} maxFontSizeMultiplier={1.3}>{t.button}</Text> : null}
+              </View>
+              <Text style={styles.seatName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 {people[seat]!.name}
               </Text>
+              {stackOf(seat)}
+            </>
+          )}
+          <View style={styles.seatCards}>
+            <View style={styles.cards}>
+              {cards.map((card, i) => (
+                <Card52View key={card ? card.id : i} card={card} width={seatCardW} lang={lang} />
+              ))}
             </View>
-          </>
-        ) : (
-          <>
-            <View style={styles.seatHead}>
-              <Avatar id={people[seat]!.avatar} size={22} />
-              {v.button === seat ? <Text style={styles.button} maxFontSizeMultiplier={1.3}>{t.button}</Text> : null}
-            </View>
-            <Text style={styles.seatName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {people[seat]!.name}
-            </Text>
-            {stackOf(seat)}
-          </>
-        )}
-        <View style={styles.seatCards}>
-          <View style={styles.cards}>
-            {cards.map((card, i) => (
-              <Card52View key={card ? card.id : i} card={card} width={seatCardW} lang={lang} />
-            ))}
+            <ChipPile amount={p.bet} size={12} />
           </View>
-          <ChipPile amount={p.bet} size={12} />
+          {shown ? <Text style={styles.cat} maxFontSizeMultiplier={1.3}>{t.category[shown.category]}</Text> : null}
+          {status(seat)}
         </View>
-        {shown ? <Text style={styles.cat} maxFontSizeMultiplier={1.3}>{t.category[shown.category]}</Text> : null}
-        {status(seat)}
+        <SeatBubble seat={seat} />
       </View>
     );
   });
@@ -419,7 +422,7 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
       {/* The name on the left, the stack on the right: never read as one phrase. */}
       <View style={styles.boxHead}>
         <View style={styles.who}>
-          <Avatar id={people[me]!.avatar} size={26} />
+          <SeatFace seat={me} id={people[me]!.avatar} size={26} />
           {v.button === me ? (
             <Text style={styles.button} accessibilityLabel={lang.blackjack.dealer} maxFontSizeMultiplier={1.3}>
               {t.button}
@@ -437,6 +440,7 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
             <Text style={[styles.meStack, num]} maxFontSizeMultiplier={1.3}>{mine.stack}</Text>
           </View>
         )}
+        <SeatBubble seat={me} mine />
       </View>
       <View style={styles.mineRow}>
         <View style={[styles.cards, styles.mine, folded && styles.dim]}>

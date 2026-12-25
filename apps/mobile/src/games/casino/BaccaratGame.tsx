@@ -11,7 +11,7 @@ import { ChipPile, ChipRow } from './Chips';
 import { tablePeople } from './people';
 import { othersAfter } from '../source';
 import type { TableSeats } from './CasinoScreen';
-import { Avatar } from '../../avatars';
+import { SeatBubble, SeatFace } from '../SeatTalk';
 import { Button } from '../../ui/Button';
 import { PressScale } from '../../ui/PressScale';
 import { playSfx } from '../../audio';
@@ -257,7 +257,7 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.seats}>
       {others.map((seat) => (
         <View key={seat} style={[styles.seat, compact && styles.seatCompact, v.ready[seat] && styles.seatReady]}>
-          <Avatar id={people[seat]!.avatar} size={compact ? 22 : 28} />
+          <SeatFace seat={seat} id={people[seat]!.avatar} size={compact ? 22 : 28} />
           <Text style={styles.seatName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {people[seat]!.name}
           </Text>
@@ -266,6 +266,7 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
           <View style={[styles.seatPile, short && styles.seatPileShort]}>
             <ChipPile amount={betTotal(table.bets[seat]!)} size={short ? 12 : 16} />
           </View>
+          <SeatBubble seat={seat} />
         </View>
       ))}
     </ScrollView>
@@ -410,12 +411,13 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
   const footer = (
     <View style={[styles.footer, short && styles.footerShort]}>
       <View style={styles.me}>
-        <Avatar id={people[me]!.avatar} size={short ? 22 : 28} />
+        <SeatFace seat={me} id={people[me]!.avatar} size={short ? 22 : 28} />
         <Text style={styles.meName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {people[me]!.name}
         </Text>
         {betting && sideways && !allDown ? <Text style={[styles.chipNote, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{c.chipAndBet(chip, placed)}</Text> : null}
         <Text style={[styles.meStack, num]} maxFontSizeMultiplier={1.3}>{table.out[me] ? c.out : c.balance(table.stacks[me]!)}</Text>
+        <SeatBubble seat={me} mine />
       </View>
       {/* One height for betting and the result alike. */}
       <View style={[styles.controls, short && styles.controlsShort, sideways && styles.controlsSide]}>

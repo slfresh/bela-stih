@@ -26,11 +26,13 @@ export function PlayerSheet({
   players,
   who,
   hidden,
+  muted,
   code,
   ground,
   reduced,
   onPick,
   onHide,
+  onMute,
   onClose,
 }: {
   lang: Lang;
@@ -39,16 +41,21 @@ export function PlayerSheet({
   /** The one it is about, as they were when picked: leaving the table does not end a report. Null: ask which. */
   who: NetPlayer | null;
   hidden: readonly string[];
+  /** Whose voice messages are off on this device (playerKey). */
+  muted: readonly string[];
   code: string;
   /** The room's page colour. */
   ground: string;
   reduced: boolean;
   onPick: (p: NetPlayer) => void;
   onHide: (p: NetPlayer, on: boolean) => void;
+  /** Absent where there is no voice to mute. */
+  onMute?: (p: NetPlayer, on: boolean) => void;
   onClose: () => void;
 }) {
   const ui = lang.s.ui;
   const isHidden = who !== null && hidden.includes(playerKey(who));
+  const isMuted = who !== null && muted.includes(playerKey(who));
   const block = (p: NetPlayer) => {
     if (p.installId) saveBlocked(withBlock(loadBlocked(), p.installId, p.name, isoDay(new Date())));
     // Out of sight at this table too, as at Bela's.
@@ -109,6 +116,20 @@ export function PlayerSheet({
                   <>
                     <Button label={ui.blockPlayer} testID="player-block" onPress={() => block(who)} />
                     <Text style={styles.note}>{ui.blockPlayerNote}</Text>
+                  </>
+                ) : null}
+                {/* Fine to see but not to hear; hiding already silences. */}
+                {onMute && !isHidden ? (
+                  <>
+                    <Button
+                      label={isMuted ? ui.unmuteVoice : ui.muteVoice}
+                      testID="player-mute"
+                      onPress={() => {
+                        onMute(who, !isMuted);
+                        onClose();
+                      }}
+                    />
+                    <Text style={styles.note}>{ui.muteVoiceNote}</Text>
                   </>
                 ) : null}
                 <Button label={ui.reportPlayer} testID="player-report" onPress={() => report(who)} />

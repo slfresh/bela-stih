@@ -10,6 +10,7 @@ import { applyGameMatchOutcome, applyRoundOutcome, isoDay, type Award } from '@b
 import { useLocalSession } from '../useLocalSession';
 import { OsmiceCard, OSMICE_INK } from './OsmiceCard';
 import { Avatar } from '../../avatars';
+import { SeatBubble, SeatFace } from '../SeatTalk';
 import { tablePeople, type Person } from '../casino/people';
 import { othersAfter, type SessionSource } from '../source';
 import { Button } from '../../ui/Button';
@@ -428,6 +429,7 @@ export function OsmiceTable({
   const opponents = order.map((seat) => (
     <OpponentTile
       key={seat}
+      seat={seat}
       compact={landscape}
       small={tight && players > 4}
       tileW={tileW}
@@ -482,7 +484,7 @@ export function OsmiceTable({
   const mine = (
     <View style={[styles.me, game.myTurn && styles.meOnTurn]} onLayout={(e) => setStripW(Math.round(e.nativeEvent.layout.width))}>
       <View style={styles.meRow}>
-        <Avatar id={people[me]!.avatar} size={28} />
+        <SeatFace seat={me} id={people[me]!.avatar} size={28} />
         <Text style={styles.meName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {people[me]!.name}
         </Text>
@@ -492,6 +494,7 @@ export function OsmiceTable({
         </Text>
         {canPass && game.myTurn ? <Button maxFontSizeMultiplier={1.3} label={t.pass} testID="pass" compact onPress={() => game.submit({ type: 'PASS', seat: me })} /> : null}
         {canDraw && game.myTurn && !view.drawn ? <Button maxFontSizeMultiplier={1.3} label={t.draw} testID="draw" compact tone="strong" onPress={() => game.submit({ type: 'DRAW', seat: me })} /> : null}
+        <SeatBubble seat={me} mine />
       </View>
       <ScrollView
         ref={handScroll}
@@ -777,6 +780,7 @@ function LastCard({ text, reduced, over = false }: { text: string; reduced: bool
  * tablet held upright a bigger tile, `tileW` wide.
  */
 function OpponentTile({
+  seat,
   person,
   cards,
   score,
@@ -788,6 +792,7 @@ function OpponentTile({
   reduced,
   t,
 }: {
+  seat: number;
   person: Person;
   cards: number;
   score: number;
@@ -811,7 +816,7 @@ function OpponentTile({
   if (compact) {
     return (
       <View style={[styles.opponent, styles.opponentCompact, onTurn && styles.onTurn]} accessible accessibilityLabel={label}>
-        <Avatar id={person.avatar} size={28} />
+        <SeatFace seat={seat} id={person.avatar} size={28} />
         <View style={styles.oppText}>
           <Text style={styles.oppName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {person.name}
@@ -829,12 +834,13 @@ function OpponentTile({
             )}
           </View>
         </View>
+        <SeatBubble seat={seat} />
       </View>
     );
   }
   return (
     <View style={[styles.opponent, big && [styles.opponentBig, { width: tileW }], onTurn && styles.onTurn]} accessible accessibilityLabel={label}>
-      <Avatar id={person.avatar} size={big ? 48 : small ? 24 : 34} />
+      <SeatFace seat={seat} id={person.avatar} size={big ? 48 : small ? 24 : 34} />
       <Text style={[styles.oppName, styles.oppNameTile, big && [styles.oppNameBig, { maxWidth: tileW - space.sm * 2 }]]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
         {person.name}
       </Text>
@@ -843,6 +849,7 @@ function OpponentTile({
         {t.points(score)}
       </Text>
       {lastCard ? <LastCard text={t.lastCard} reduced={reduced} over /> : null}
+      <SeatBubble seat={seat} />
     </View>
   );
 }

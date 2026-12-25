@@ -25,6 +25,11 @@ export interface JoinOptions {
   games: string[];
   installId: string;
   blocked: string[];
+  /** This app draws gifts, and says which clips it has played: the room sends neither to one that does not. */
+  gifts: true;
+  receipts: true;
+  /** It plays and records voice messages, unless the player has them off. */
+  voice: boolean;
 }
 
 /** What every join says: who sits down, which app it is, what it plays, and whom it keeps away (identity.ts). */
@@ -33,6 +38,7 @@ export function joinOptions(
   appVersion: string,
   games: readonly string[],
   identity: { installId: string; blocked: readonly string[] },
+  voice: boolean,
 ): JoinOptions {
   return {
     name: me.name,
@@ -42,6 +48,9 @@ export function joinOptions(
     games: [...games],
     installId: identity.installId,
     blocked: [...identity.blocked],
+    gifts: true,
+    receipts: true,
+    voice,
   };
 }
 

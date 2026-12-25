@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import type { Lang } from '@belot/i18n';
 import type { AnyGame } from '@belot/game-core';
+import type { ReactNode } from 'react';
 import type { Seat } from '@belot/engine';
 import type { NetSession } from './useNetSession';
 import { HoldPanel, useNow } from '../table/HoldPanel';
@@ -68,8 +69,12 @@ export function OnlineOverlay({
   return null;
 }
 
-/** The online line for the strip under the table's header: my clock, the next round, a rematch. */
-export function OnlineBanner({ net, lang, nameOf }: { net: NetSession<AnyGame>; lang: Lang; nameOf: (seat: number) => string }) {
+/**
+ * The online line for the strip under the table's header: my clock, the next
+ * round, a rematch. `words` (how long I have been speaking, what became of my
+ * message) stand in for its text for a moment; my clock's bar stays under them.
+ */
+export function OnlineBanner({ net, lang, nameOf, words = null }: { net: NetSession<AnyGame>; lang: Lang; nameOf: (seat: number) => string; words?: ReactNode }) {
   const ui = lang.s.ui;
   const o = lang.online;
   // Four ticks a second: the clock's bar moves smoothly enough, and its seconds never skip.
@@ -91,9 +96,11 @@ export function OnlineBanner({ net, lang, nameOf }: { net: NetSession<AnyGame>; 
     const colour = share > 0.5 ? signal.clockFull : share > 0.2 ? signal.clockMid : signal.clockLow;
     return (
       <View style={styles.clock} accessibilityRole="timer" accessibilityLabel={o.yourMoveLabel(s)} accessibilityLiveRegion={s <= 5 ? 'polite' : 'none'}>
-        <Text style={[styles.text, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-          {o.yourMove(s)}
-        </Text>
+        {words ?? (
+          <Text style={[styles.text, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            {o.yourMove(s)}
+          </Text>
+        )}
         <View style={styles.track}>
           <View
             style={[
@@ -108,6 +115,7 @@ export function OnlineBanner({ net, lang, nameOf }: { net: NetSession<AnyGame>; 
       </View>
     );
   }
+  if (words) return <View style={styles.line}>{words}</View>;
   if (net.roundOver && !net.matchOver && net.nextMsLeft !== null) {
     const voted = me !== null && net.nextVotes.includes(me);
     const out = stillOut(net.nextVotes);
