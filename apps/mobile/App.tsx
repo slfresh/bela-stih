@@ -60,6 +60,8 @@ import { MotionProvider } from './src/anim/MotionHere';
  * 'gameRules' is the home screen with how to play one of the other games
  * open over it: a step of its own, so Back closes the sheet, not the app.
  */
+/** Where Back leads from a menu screen: home, except from the page only Settings opens. */
+const menuBehind = (m: MenuScreen): MenuScreen => (m === 'licences' ? 'settings' : 'home');
 type MenuScreen = 'home' | 'gameRules' | 'shop' | 'settings' | 'profile' | 'rules' | 'licences' | 'history' | 'stats';
 
 /**
@@ -182,7 +184,7 @@ export default function App() {
       // A match in progress asks before it is abandoned (see ui/backGuard).
       if (runBackGuard()) return true;
       if (launch !== null) exitToHome();
-      else setMenu('home');
+      else setMenu(menuBehind);
       return true; // handled
     });
     return () => sub.remove();
@@ -199,7 +201,7 @@ export default function App() {
   useWebBack(launch === null && menu === 'home', () => {
     if (runBackGuard()) return;
     if (launchRef.current !== null) exitToHome();
-    else setMenu('home');
+    else setMenu(menuBehind);
   });
 
   const toHome = useCallback(() => setMenu('home'), []);
@@ -227,7 +229,7 @@ export default function App() {
             onOpenLicences={() => setMenu('licences')}
           />
         ) : menu === 'licences' ? (
-          <LicencesScreen lang={lang} onBack={toHome} />
+          <LicencesScreen lang={lang} onBack={() => setMenu(menuBehind)} />
         ) : menu === 'rules' ? (
           <RulesScreen lang={lang} settings={settings} onBack={toHome} />
         ) : menu === 'history' ? (

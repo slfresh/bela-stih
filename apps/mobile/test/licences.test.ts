@@ -26,6 +26,10 @@ describe('the licences page', () => {
 
   it('opens from the settings in every language', () => {
     expect(readFileSync(join(ROOT, 'apps/mobile/src/screens/SettingsScreen.tsx'), 'utf8')).toMatch(/onPress=\{onOpenLicences\}/);
+    // And Back (the arrow, Android's button, the browser's) returns there.
+    const app = readFileSync(join(ROOT, 'apps/mobile/App.tsx'), 'utf8');
+    expect(app).toMatch(/m === 'licences' \? 'settings' : 'home'/);
+    expect(app.match(/setMenu\(menuBehind\)/g)).toHaveLength(3);
     for (const id of LOCALE_IDS) expect(new Lang(id).s.ui.licencesIntro, id).not.toBe('');
   });
 });
