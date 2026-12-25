@@ -9,6 +9,7 @@ import {
   type StyleProp,
   type ViewStyle,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
@@ -2197,12 +2198,16 @@ const TableHeader = memo(function TableHeader({
   // scoring the deal as a pad is the one thing this counter must never do.
   const settling = progress !== null && (progress.provisional || progress.belaPending);
   const live = progress ? (settling ? styles.dealCountDim : styles.dealCount) : null;
+  // A pill is exactly as wide as what it holds, so a hair of rounding sent
+  // „Они” under its score. Only large text, or a narrow rail, may need two lines.
+  const { fontScale } = useWindowDimensions();
+  const oneLine = !vertical && fontScale <= 1.3;
 
   return (
     <View style={[styles.scoreRow, vertical && styles.scoreCol]}>
       <View style={[styles.pillRow, vertical && styles.pillCol]}>
         <Animated.View
-          style={[styles.teamPill, slim && styles.teamPillSlim, { backgroundColor: team.usDim, borderColor: team.usEdge }, swellUs]}
+          style={[styles.teamPill, oneLine && styles.pillOneLine, slim && styles.teamPillSlim, { backgroundColor: team.usDim, borderColor: team.usEdge }, swellUs]}
         >
           <Text style={styles.pillLabel} maxFontSizeMultiplier={0}>{lang.team(us, mySeat)}</Text>
           <Text style={[styles.pillValue, slim && styles.pillValueSlim, { color: team.usInk }]} maxFontSizeMultiplier={0}>{usScore}</Text>
@@ -2221,7 +2226,7 @@ const TableHeader = memo(function TableHeader({
           </View>
         )}
         <Animated.View
-          style={[styles.teamPill, slim && styles.teamPillSlim, { backgroundColor: team.themDim, borderColor: team.themEdge }, swellThem]}
+          style={[styles.teamPill, oneLine && styles.pillOneLine, slim && styles.teamPillSlim, { backgroundColor: team.themDim, borderColor: team.themEdge }, swellThem]}
         >
           {/* Side by side the two pills mirror each other around the centre;
               stacked in a rail there is no centre, so both read label, value. */}
@@ -3606,6 +3611,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
+  pillOneLine: { flexWrap: 'nowrap' },
   pillLabel: { color: theme.textDim, fontSize: 12, fontFamily: font.medium, maxWidth: '100%' },
   pillValue: { fontSize: 17, fontFamily: font.bold, fontVariant: ['tabular-nums'], maxWidth: '100%' },
   dealCount: { color: theme.accent, fontSize: 13, fontFamily: font.bold, fontVariant: ['tabular-nums'] },

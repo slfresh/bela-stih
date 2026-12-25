@@ -51,10 +51,14 @@ Console.
 **Assets** (all in `apps/mobile/store/` + screenshots below):
 - App icon 512×512: `store/icon-512.png`
 - Feature graphic 1024×500: `store/feature-graphic.png`
-- Phone screenshots (need 2–8): `store/screens-cropped/*.png`, 1080×2160, 24-bit PNG.
+- Phone screenshots (need 2–8): one set per store language, `store/screens-cropped/hr`,
+  `sr` and `en` (26 December 2026), 1080×2160, 24-bit PNG. Only for a release with the
+  casino games: add `store/screens-cropped/with-casino` (Croatian so far; 9 with the
+  others, so leave one out). `01-home.png` shows the app's name: take it again when the
+  name changes. The loose files beside the folders are the old set, from September.
   Play refuses a frame whose long side is more than twice its short side, so the
   raw 1080×2400 captures in `store/screens/` are NOT uploadable: the cropped set
-  is the same frames with 120 px taken off the top and 120 off the bottom, which
+  is the same frames with 96 px taken off the top and 144 off the bottom, which
   removes both system bars and lands on exactly 1:2.
 
 **Category:** Games → Card. **Contact email:** slavkogrbic25@gmail.com.

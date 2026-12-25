@@ -15,7 +15,8 @@ It used to take 120 and 120, which kept the navigation bar's top 24 px on
 every frame: a dark strip the bright-bar check could not see.
 
 The same phone draws its Edge-panel handle, a translucent grey bar, over
-every app at the left edge (x 0..13, y 328..682 of the raw frame). It is
+every app at the left edge (x 0..13, y 328..682 of the raw frame in
+September 2026, 373..726 in December: it can be dragged). It is
 painted out row by row with the app's own page just beside it; where that
 page is not flat, something of the app's reaches the edge, and the script
 refuses rather than smear it.
@@ -41,9 +42,9 @@ BOTTOM = 144
 OUT_H = RAW_H - TOP - BOTTOM  # 2160, exactly 2x the width
 
 # The Edge-panel handle on the raw frame: columns [0, HANDLE_W), rows
-# HANDLE_ROWS. Measured at x 0..13, y 328..682; the margins take its soft edges.
+# HANDLE_ROWS. Measured at x 0..13, y 328..682 and 373..726; the margins take its soft edges.
 HANDLE_W = 16
-HANDLE_ROWS = (320, 692)
+HANDLE_ROWS = (320, 738)
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_IN = REPO / "apps" / "mobile" / "store" / "screens"
@@ -63,7 +64,8 @@ def nav_bar_top(img: Image.Image) -> int:
 
     Read on the left-edge columns, clear of the bar's three icons, from the
     bottom up for as long as each row keeps the bottom row's colour. The app's
-    own ground above the bar differs from it, so the edge is sharp.
+    own ground above the bar differs from it, so the edge is sharp. (A casino
+    table's tray is only 5 levels lighter than the bar, hence the tight 2.)
     """
     rgb = img.convert("RGB")
     xs = range(10, 130, 10)
@@ -74,7 +76,7 @@ def nav_bar_top(img: Image.Image) -> int:
 
     base = row(img.height - 3)
     y = img.height - 3
-    while y > img.height - 400 and max(abs(a - b) for a, b in zip(row(y), base)) <= 6:
+    while y > img.height - 400 and max(abs(a - b) for a, b in zip(row(y), base)) <= 2:
         y -= 1
     return y + 1
 
@@ -117,7 +119,9 @@ def crop(src: Path, dst: Path) -> str:
     # The status bar's glyphs and the navigation bar's are far brighter than
     # the app's own dark ground; if one survived the crop, say so.
     top_band = brightest_row(kept, 0, 40)
-    bottom_band = brightest_row(kept, kept.height - 40, kept.height)
+    # With the bar's edge found exactly at the crop, what is bright above it is
+    # the app's own: a hand of white cards.
+    bottom_band = 0 if nav == RAW_H - BOTTOM else brightest_row(kept, kept.height - 40, kept.height)
     if top_band > 90 or bottom_band > 90:
         where = "top" if top_band > 90 else "bottom"
         raise SystemExit(
