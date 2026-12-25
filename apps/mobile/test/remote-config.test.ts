@@ -153,6 +153,37 @@ describe("the app's reading of it (remoteConfig.ts)", () => {
     expect(kept()).toMatchObject({ voice: true, gifts: true, fetchedAt: 7 });
   });
 
+  it('the games open online are the ones /health lists, kept like the switches; a server with no list has none', async () => {
+    const { DEFAULT_APP_CONFIG, fetchAppConfig, parseAppConfig } = await app();
+    // Nobody has said yet: nothing beyond Bela is offered online.
+    expect(DEFAULT_APP_CONFIG.games).toEqual([]);
+    health({ ok: true, games: ['bela', 'osmice', 'holdem'], config: configStatus() });
+    expect(await fetchAppConfig('http://x/health', 11)).toEqual({ ...DEFAULT_APP_CONFIG, games: ['bela', 'osmice', 'holdem'], fetchedAt: 11 });
+    expect(kept()).toMatchObject({ games: ['bela', 'osmice', 'holdem'] });
+    // An outage keeps the last list.
+    health({ ok: false }, 503);
+    expect(await fetchAppConfig('http://x/health', 12)).toBeNull();
+    expect(kept()).toMatchObject({ games: ['bela', 'osmice', 'holdem'], fetchedAt: 11 });
+    // 1.6.1's server (a rollback): switches, no list. The kept list goes with it.
+    health({ ok: true, config: configStatus() });
+    expect(await fetchAppConfig('http://x/health', 13)).toEqual({ ...DEFAULT_APP_CONFIG, fetchedAt: 13 });
+    expect(kept()).toMatchObject({ games: [], fetchedAt: 13 });
+    // A list beside no `config` block still counts, and junk in one does not.
+    health({ ok: true, games: ['osmice', 7, null] });
+    expect(await fetchAppConfig('http://x/health', 14)).toMatchObject({ games: ['osmice'], voice: true });
+    expect(parseAppConfig({ config: {}, games: 'holdem' }, 1)?.games).toEqual([]);
+  });
+
+  it('the kept list is there on the first frame, and a record from before the list reads as none', async () => {
+    const { DEFAULT_APP_CONFIG, cached } = await app();
+    kv.set('config.v1', JSON.stringify({ ...DEFAULT_APP_CONFIG, gifts: false, games: ['bela', 'baccarat'], fetchedAt: 5 }));
+    expect(cached()).toEqual({ ...DEFAULT_APP_CONFIG, gifts: false, games: ['bela', 'baccarat'], fetchedAt: 5 });
+    kv.set('config.v1', JSON.stringify({ voice: false, strangerClips: true, gifts: true, emotes: true, fetchedAt: 5 }));
+    expect(cached()).toEqual({ ...DEFAULT_APP_CONFIG, voice: false, fetchedAt: 5 });
+    kv.set('config.v1', 'null');
+    expect(cached()).toEqual(DEFAULT_APP_CONFIG);
+  });
+
   it("a 1.6.0 server's own block is read as before, and an outage or a garbled answer keeps the last word", async () => {
     const { fetchAppConfig } = await app();
     // What this server's /health really says with gifts switched off.

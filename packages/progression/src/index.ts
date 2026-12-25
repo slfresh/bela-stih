@@ -327,39 +327,62 @@ export function applyMatchOutcome(
 }
 
 /**
- * A round of any game beyond Bela: the same scale as a Bela deal, so an hour
- * of one game levels you like an hour of another. Coins only ever come IN.
+ * The games beyond Bela whose results earn XP and coins and count for the
+ * quests: the ones played without a stake. A list of who IS paid, so a game
+ * nobody added here pays nothing. Hold'em, Blackjack and Baccarat are never on
+ * it: they are played for chips, and a bet whose result paid coins (or the XP
+ * that opens the shop's shelves) would give chips a prize.
+ */
+const REWARDED_GAMES: readonly string[] = ['osmice'];
+
+/** Whether this game's rounds and matches earn anything beyond their place in the statistics. */
+export function paysRewards(game: string): boolean {
+  return REWARDED_GAMES.includes(game);
+}
+
+/**
+ * A round of any game beyond Bela, counted in its own tally. A game without
+ * stakes pays on the same scale as a Bela deal, so an hour of one levels you
+ * like an hour of the other; a casino game pays nothing (see REWARDED_GAMES).
+ * `today` (isoDay) rolls the quests over first, as at Bela.
  */
 export function applyRoundOutcome(
   profile: PlayerProfile,
   game: string,
   won: boolean,
+  today?: string,
 ): { profile: PlayerProfile; award: Award } {
+  if (today) profile = ensureQuests(profile, today);
   const stats = withGameStats(profile, game, (g) => ({
     ...g,
     roundsPlayed: g.roundsPlayed + 1,
     roundsWon: g.roundsWon + (won ? 1 : 0),
   }));
-  return award(stats, XP.dealPlayed + (won ? XP.dealWon : 0), won ? COINS.dealWon : 0, won ? ['roundPlayed', 'roundWon'] : ['roundPlayed']);
+  const reasons = won ? ['roundPlayed', 'roundWon'] : ['roundPlayed'];
+  if (!paysRewards(game)) return award(stats, 0, 0, reasons);
+  return award(stats, XP.dealPlayed + (won ? XP.dealWon : 0), won ? COINS.dealWon : 0, reasons);
 }
 
-/** A finished match of any game beyond Bela. Winning one counts for the "win a match" quest, whatever the game. */
+/**
+ * A finished match of any game beyond Bela. Winning one counts for the "win a
+ * match" quest, except at a casino game: the quest pays 250 coins, so counting
+ * it there would pay for a bet by the back door.
+ */
 export function applyGameMatchOutcome(
   profile: PlayerProfile,
   game: string,
   won: boolean,
+  today?: string,
 ): { profile: PlayerProfile; award: Award } {
+  if (today) profile = ensureQuests(profile, today);
   const stats = withGameStats(profile, game, (g) => ({
     ...g,
     matchesPlayed: g.matchesPlayed + 1,
     matchesWon: g.matchesWon + (won ? 1 : 0),
   }));
-  const result = award(
-    stats,
-    won ? XP.matchWon : XP.matchLost,
-    won ? COINS.matchWon : COINS.matchLost,
-    [won ? 'matchWon' : 'matchLost'],
-  );
+  const reasons = [won ? 'matchWon' : 'matchLost'];
+  if (!paysRewards(game)) return award(stats, 0, 0, reasons);
+  const result = award(stats, won ? XP.matchWon : XP.matchLost, won ? COINS.matchWon : COINS.matchLost, reasons);
   return { profile: bumpQuests(result.profile, null, won), award: result.award };
 }
 

@@ -13,21 +13,37 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(here, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
+/** The root manifest and every workspace's, from the root's own list: `packages/games/*` sits a level deeper. */
+function allManifests(): string[] {
+  const dirs = (JSON.parse(read('package.json')).workspaces as string[]).map((w) => w.replace(/\/\*$/, ''));
+  return ['package.json', ...dirs.flatMap((d) => readdirSync(join(ROOT, d)).map((w) => `${d}/${w}/package.json`))].filter((f) => existsSync(join(ROOT, f)));
+}
+
 /** Every dependency of every workspace, dev ones included: a billing or analytics SDK anywhere is one too many. */
 function allDependencies(): string[] {
-  const manifests = ['package.json', ...['apps', 'packages'].flatMap((d) => readdirSync(join(ROOT, d)).map((w) => `${d}/${w}/package.json`))].filter((f) => existsSync(join(ROOT, f)));
-  return manifests.flatMap((f) => {
+  return allManifests().flatMap((f) => {
     const pkg = JSON.parse(read(f));
     return Object.keys({ ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) });
   });
 }
 
 describe('the guardrails', () => {
+  it('read every workspace, the games and what they share included', () => {
+    const games = readdirSync(join(ROOT, 'packages/games')).map((g) => `packages/games/${g}/package.json`);
+    expect(games.length).toBeGreaterThanOrEqual(5);
+    for (const f of ['apps/mobile/package.json', 'apps/server/package.json', 'packages/cards/package.json', 'packages/game-core/package.json', ...games]) expect(allManifests(), f).toContain(f);
+  });
+
   it('coins can never be bought: no purchase, billing or ads dependency anywhere', () => {
     for (const d of allDependencies()) expect(d, d).not.toMatch(/iap|in-app-purchase|purchases|billing|admob|google-mobile-ads|adsdk|revenuecat|stripe|paddle|adjust|appsflyer|ironsource|unity-ads/i);
     // And the published promise stays published.
     expect(read('docs/play-store.md')).toMatch(/never be bought or cashed out/);
     expect(read('docs/compliance-checklist.md')).toMatch(/Coins can never be bought — no in-app purchase of any kind, ever/);
+    // The privacy page too, in both its languages, for coins and for chips.
+    const page = read('deploy/site/index.html').replace(/\s+/g, ' ');
+    expect(page).toMatch(/Novčići u igri su virtualni: zarađuju se isključivo igranjem, ne mogu se kupiti ni zamijeniti za pravi novac\./);
+    expect(page).toMatch(/Žetoni su besplatni i odvojeni od novčića: ne mogu se kupiti, unovčiti ni zamijeniti za novčiće/);
+    expect(page).toMatch(/never be bought, cashed out or exchanged for coins, and coins can/);
   });
 
   it('reports nothing by itself: no crash or analytics SDK, the crash screen offers the clipboard instead', () => {

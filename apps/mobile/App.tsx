@@ -293,13 +293,27 @@ export default function App() {
         <OsmiceGame settings={settings} players={launch.players} level={settings.botLevel} onExit={exitToHome} />
       )
     ) : launch.mode === 'online' ? (
-      <OnlineTable game={launch.game} how={launch.how} settings={settings} onExit={exitToHome} />
+      <OnlineTable
+        game={launch.game}
+        how={launch.how}
+        settings={settings}
+        // A code for a table of the other client's games changes hands, once:
+        // whoever types it, or follows a link (which names no game), need not
+        // know which box it belonged in. Handed over already, it stays put.
+        onBelaCode={launch.handed ? undefined : (code) => setLaunch({ mode: 'join', code, handed: true })}
+        onExit={exitToHome}
+      />
     ) : (
       <OnlineGame
         settings={settings}
         onSettingsChange={updateSettings}
         mode={launch.mode}
         joinCode={launch.mode === 'join' ? launch.code : undefined}
+        onOtherGame={
+          launch.mode === 'join' && !launch.handed
+            ? (code) => setLaunch({ mode: 'online', game: null, how: { kind: 'join', code }, handed: true })
+            : undefined
+        }
         onExit={exitToHome}
       />
     );

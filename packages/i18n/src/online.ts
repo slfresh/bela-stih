@@ -28,6 +28,10 @@ export interface OnlineStrings {
    * above "Back to my table" and Back, and names both.
    */
   dropBeforeStart: string;
+  /** The invitation the share sheet sends: the game, the table's code and its link. */
+  inviteText: (game: string, code: string, url: string) => string;
+  /** The flag under the table's header, and the list it opens: nobody is picked yet, so not "this player". */
+  aboutPlayers: string;
 }
 
 const ONLINE: Record<LocaleId, OnlineStrings> = {
@@ -38,6 +42,8 @@ const ONLINE: Record<LocaleId, OnlineStrings> = {
     backToTable: 'Natrag za moj stol',
     seatGone: 'Ne možeš se vratiti za svoj stol: igra je krenula bez tebe, ili je stol zatvoren.',
     dropBeforeStart: 'Veza se prekinula prije početka igre. Vrati se za svoj stol ili natrag na početak.',
+    inviteText: (game, code, url) => `Zaigraj sa mnom: ${game}! Šifra stola: ${code}\n${url}`,
+    aboutPlayers: 'Sakrij, blokiraj ili prijavi igrača',
   },
   'sr-Cyrl': {
     yourMove: (s) => `Твој потез · ${s} с`,
@@ -46,6 +52,8 @@ const ONLINE: Record<LocaleId, OnlineStrings> = {
     backToTable: 'Назад за мој сто',
     seatGone: 'Не можеш да се вратиш за свој сто: игра је кренула без тебе, или је сто затворен.',
     dropBeforeStart: 'Веза се прекинула пре почетка игре. Врати се за свој сто или назад на почетак.',
+    inviteText: (game, code, url) => `Заиграј са мном: ${game}! Шифра стола: ${code}\n${url}`,
+    aboutPlayers: 'Сакриј, блокирај или пријави играча',
   },
   en: {
     yourMove: (s) => `Your move · ${s} s`,
@@ -54,6 +62,8 @@ const ONLINE: Record<LocaleId, OnlineStrings> = {
     backToTable: 'Back to my table',
     seatGone: 'You cannot get back to your table: the game went on without you, or the table has closed.',
     dropBeforeStart: 'The line dropped before the game began. Go back to your table, or go back to the start.',
+    inviteText: (game, code, url) => `Come play ${game} with me! Table code: ${code}\n${url}`,
+    aboutPlayers: 'Hide, block or report a player',
   },
 };
 

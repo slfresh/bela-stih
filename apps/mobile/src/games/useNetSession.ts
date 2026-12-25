@@ -4,10 +4,11 @@ import { AppState } from 'react-native';
 import { Client, type Room } from 'colyseus.js';
 import type { ActionOf, AnyGame, EventOf, ViewOf } from '@belot/game-core';
 import { SERVER_URL } from '../net/useNetGame';
-import { normalizeCode } from '../net/code';
-import { PROTO } from '../net/proto';
-import { SAME_NETWORK_CODE, troubleOf, type Trouble } from '../net/trouble';
+import { isWrongGame, troubleOf, type Trouble } from '../net/trouble';
 import { APP_VERSION } from '../screens/common';
+import { installId, loadBlocked } from '../storage';
+import { blockedIds } from '../identity';
+import { joinOptions, openTable, type NetHow } from './netJoin';
 import type { LocalSession } from './useLocalSession';
 
 /**
@@ -23,7 +24,7 @@ import type { LocalSession } from './useLocalSession';
  * message its shipped apps read; this one speaks GameRoomMessage.
  */
 
-export type NetHow = { kind: 'quick' } | { kind: 'create'; seats: number } | { kind: 'join'; code: string };
+export type { NetHow };
 
 /**
  * Why there is no table: the reasons net/trouble.ts reads off a refused join,
@@ -35,6 +36,8 @@ export type NetHow = { kind: 'quick' } | { kind: 'create'; seats: number } | { k
 export type NetTrouble = Trouble | 'dropped' | 'gone';
 
 export interface NetPlayer {
+  /** The digest a block and a report name (identity.ts); absent for bots and empty chairs. */
+  installId?: string;
   seat: number;
   name: string;
   avatar: string;
@@ -67,6 +70,8 @@ export interface NetSession<D extends AnyGame> extends Omit<LocalSession<D>, 'vi
   status: 'connecting' | 'waiting' | 'playing' | 'finished' | 'failed';
   /** Why the status is 'failed'. */
   trouble: NetTrouble | null;
+  /** The code we joined by opens a table of a game this screen cannot play. */
+  wrongGame: boolean;
   /** The line dropped and this device is walking back into its seat; the table stays drawn meanwhile. */
   reconnecting: boolean;
   /** The code friends type to sit at this table. */
@@ -127,11 +132,6 @@ const SENT_AWAY_CODE = 4000;
 const TABLE_HOLD_MS = 30 * 60_000;
 const LOBBY_HOLD_MS = 60_000;
 
-/** A refused join in the player's terms; a code for another game's table reads as "no such table" here. */
-function netTroubleOf(err: unknown): NetTrouble {
-  return troubleOf(err);
-}
-
 export function useNetSession<D extends AnyGame>(
   roomName: string,
   how: NetHow,
@@ -150,6 +150,7 @@ export function useNetSession<D extends AnyGame>(
   const statusRef = useRef(status);
   statusRef.current = status;
   const [trouble, setTrouble] = useState<NetTrouble | null>(null);
+  const [wrongGame, setWrongGame] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [code, setCode] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
@@ -164,13 +165,8 @@ export function useNetSession<D extends AnyGame>(
   useEffect(() => {
     let alive = true;
     let retrying = false;
-    const options = {
-      name: me.name,
-      avatar: me.avatar,
-      proto: PROTO,
-      appVersion: APP_VERSION,
-      games: [...games],
-    };
+    // Read at each connection: somebody blocked at the last table counts at this one.
+    const options = joinOptions(me, APP_VERSION, games, { installId: installId(), blocked: blockedIds(loadBlocked()) });
 
     const fail = (t: NetTrouble, err?: unknown) => {
       if (!alive) return;
@@ -199,6 +195,7 @@ export function useNetSession<D extends AnyGame>(
           tokenRef.current = null;
           roomRef.current = null;
           void room.leave(true).catch(() => {});
+          setWrongGame(true);
           fail('noSuchTable');
           return;
         }
@@ -288,24 +285,7 @@ export function useNetSession<D extends AnyGame>(
     reconnectRef.current = () => void reconnect();
 
     const client = new Client(SERVER_URL);
-    const connect =
-      how.kind === 'quick'
-        ? client.joinOrCreate(roomName, options).catch((err: unknown) => {
-            // The open table already has somebody from this network (a home
-            // Wi-Fi, a whole carrier behind one address). The server seats us
-            // apart rather than together: a fresh public table, which
-            // strangers then join — as Bela's quick play does.
-            if ((err as { code?: unknown } | null)?.code !== SAME_NETWORK_CODE) throw err;
-            return client.create(roomName, options);
-          })
-        : how.kind === 'create'
-          ? client.create(roomName, {
-              ...options,
-              private: true,
-              seats: how.seats,
-            })
-          : client.joinById(normalizeCode(how.code), options);
-    connect
+    openTable<Room>(client, roomName, how, options)
       .then((room) => {
         if (!alive) {
           void room.leave(true).catch(() => {});
@@ -313,7 +293,10 @@ export function useNetSession<D extends AnyGame>(
         }
         attach(room);
       })
-      .catch((err: unknown) => fail(netTroubleOf(err), err));
+      .catch((err: unknown) => {
+        if (alive) setWrongGame(isWrongGame(err));
+        fail(troubleOf(err), err);
+      });
 
     // A call that keeps the connection up still takes the player away: a
     // private table waits for them as for a drop (everywhere else the server
@@ -368,6 +351,7 @@ export function useNetSession<D extends AnyGame>(
     newMatch: () => send('rematch'),
     status,
     trouble,
+    wrongGame,
     reconnecting,
     code,
     started,

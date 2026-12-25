@@ -48,7 +48,7 @@ export function RulesSheet({ lang, game, onClose }: { lang: Lang; game: OtherGam
         importantForAccessibility="no-hide-descendants"
       />
       <View style={[styles.sheet, { backgroundColor: room().page }]}>
-        <Text style={styles.title}>{strings.name}</Text>
+        <Text style={styles.title} accessibilityRole="header">{strings.name}</Text>
         <Text style={styles.tagline}>{strings.tagline}</Text>
         <ScrollView style={styles.list} contentContainerStyle={styles.listInner}>
           {strings.rules.map((r, i) => (
@@ -59,7 +59,7 @@ export function RulesSheet({ lang, game, onClose }: { lang: Lang; game: OtherGam
           ))}
           {game !== 'osmice' ? <Text style={styles.note}>{lang.casino.playMoney}</Text> : null}
         </ScrollView>
-        <Button label={lang.games.back} tone="strong" onPress={onClose} />
+        <Button label={lang.games.back} testID="back" tone="strong" onPress={onClose} />
       </View>
     </View>
   );

@@ -86,7 +86,7 @@ export function OnlineBanner({ net, lang, nameOf }: { net: NetSession<AnyGame>; 
     const colour = share > 0.5 ? signal.clockFull : share > 0.2 ? signal.clockMid : signal.clockLow;
     return (
       <View style={styles.clock} accessibilityRole="timer" accessibilityLabel={o.yourMoveLabel(s)} accessibilityLiveRegion={s <= 5 ? 'polite' : 'none'}>
-        <Text style={[styles.text, num]} numberOfLines={1}>
+        <Text style={[styles.text, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {o.yourMove(s)}
         </Text>
         <View style={styles.track}>
@@ -109,11 +109,11 @@ export function OnlineBanner({ net, lang, nameOf }: { net: NetSession<AnyGame>; 
     return (
       <View style={styles.line} accessibilityRole="timer">
         {voted ? (
-          <Text style={styles.text} numberOfLines={1}>
+          <Text style={styles.text} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {out.length > 0 ? ui.nextWaitingFor(out.map(nameOf).join(', ')) : ui.nextReady}
           </Text>
         ) : null}
-        <Text style={[voted ? styles.sub : styles.text, num]} numberOfLines={1}>
+        <Text style={[voted ? styles.sub : styles.text, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {o.nextIn(secs(net.nextMsLeft))}
         </Text>
       </View>
@@ -124,7 +124,7 @@ export function OnlineBanner({ net, lang, nameOf }: { net: NetSession<AnyGame>; 
     const out = stillOut(net.rematchVotes);
     return (
       <View style={styles.line}>
-        <Text style={styles.text} numberOfLines={1}>
+        <Text style={styles.text} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {out.length > 0 ? ui.waitingForRematch(out.length) : ui.rematchAsked}
         </Text>
         {net.isHost && out.length > 0 ? <Button label={ui.startAnyway} compact onPress={net.rematchStart} /> : null}

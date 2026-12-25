@@ -234,7 +234,9 @@ describe('the baccarat golden corpus', () => {
   };
   it('replays coup for coup', () => {
     const now = { one: record(1, 1), three: record(3, 2), seven: record(7, 3) };
-    if (process.env.GOLDEN_UPDATE === '1' || !existsSync(FILE)) writeFileSync(FILE, JSON.stringify(now, null, 2) + '\n');
+    if (process.env.GOLDEN_UPDATE === '1') writeFileSync(FILE, JSON.stringify(now, null, 2) + '\n');
+    // A lost reference must fail, not be written anew from whatever the code does today.
+    expect(existsSync(FILE), 'no golden.json: run once with GOLDEN_UPDATE=1').toBe(true);
     const was = JSON.parse(readFileSync(FILE, 'utf8')) as typeof now;
     for (const k of Object.keys(now) as (keyof typeof now)[]) {
       const first = now[k].findIndex((h, i) => h !== was[k][i]);

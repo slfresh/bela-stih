@@ -64,9 +64,9 @@ describe('the Osmice golden corpus', () => {
   const now = Object.fromEntries(SCENARIOS.map((sc) => [sc.name, record(sc)]));
 
   it('replays every scenario round for round', () => {
-    if (process.env.GOLDEN_UPDATE === '1' || !existsSync(FILE)) {
-      writeFileSync(FILE, JSON.stringify(now, null, 2) + '\n');
-    }
+    if (process.env.GOLDEN_UPDATE === '1') writeFileSync(FILE, JSON.stringify(now, null, 2) + '\n');
+    // A lost reference must fail, not be written anew from whatever the code does today.
+    expect(existsSync(FILE), 'no golden.json: run once with GOLDEN_UPDATE=1').toBe(true);
     const was = JSON.parse(readFileSync(FILE, 'utf8')) as Record<string, string[]>;
     for (const sc of SCENARIOS) {
       const a = now[sc.name]!;

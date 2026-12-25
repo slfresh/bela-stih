@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Lang } from '@belot/i18n';
 import type { AnyGame } from '@belot/game-core';
@@ -76,6 +77,9 @@ export function CasinoScreen({
   online?: boolean;
   children: (p: TableProps) => ReactNode;
 }) {
+  // The screen stays on at a table, as at Bela's; not on the web (see OfflineGame).
+  // The platform never changes at runtime, so the hook order is stable.
+  if (Platform.OS !== 'web') useKeepAwake(); // eslint-disable-line react-hooks/rules-of-hooks
   const lang = useMemo(() => new Lang(settings.locale), [settings.locale]);
   const c = lang.casino;
   const ground = room();
@@ -168,9 +172,9 @@ export function CasinoScreen({
       <SafeAreaView style={[styles.safe, { backgroundColor: ground.page }]}>
         <View style={styles.centre}>
           <Panel label={title}>
-            <Text style={styles.body}>{c.broke}</Text>
-            <Text style={[styles.note, num]}>{c.balance(chipBalance(loadProfile()))}</Text>
-            <Button label={lang.games.back} onPress={onExit} />
+            <Text style={styles.body} maxFontSizeMultiplier={1.3}>{c.broke}</Text>
+            <Text style={[styles.note, num]} maxFontSizeMultiplier={1.3}>{c.balance(chipBalance(loadProfile()))}</Text>
+            <Button maxFontSizeMultiplier={1.3} label={lang.games.back} testID="back" onPress={onExit} />
           </Panel>
         </View>
       </SafeAreaView>
@@ -180,7 +184,10 @@ export function CasinoScreen({
   const net = finished === null ? 0 : finished - seat.stack;
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: ground.page }]}>
-      <Fragment key={table}>
+      {/* Under a sheet or the leave question the table steps out for a screen
+          reader: accessibilityViewIsModal does nothing on Android or the web.
+          Never flattened, so flipping aria-hidden cannot re-parent the table. */}
+      <View key={table} collapsable={false} style={styles.table} aria-hidden={finished !== null || confirmLeave}>
         {children({
           stack: seat.stack,
           report,
@@ -190,21 +197,22 @@ export function CasinoScreen({
           leave,
           ground: ground.page,
         })}
-      </Fragment>
+      </View>
       {finished !== null ? (
         // Dimmed like every other sheet, and held to the bottom so the table's
         // last round (the final board, the last coup) still shows above it.
-        <View style={styles.scrim} accessibilityViewIsModal>
+        // The match can end while the leave question is up: then it steps out too.
+        <View style={styles.scrim} accessibilityViewIsModal collapsable={false} aria-hidden={confirmLeave}>
           <Panel label={title} style={[styles.sheet, { backgroundColor: ground.page }]}>
-            <Text style={[styles.title, num]}>{c.cashOut(finished)}</Text>
+            <Text style={[styles.title, num]} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{c.cashOut(finished)}</Text>
             <View style={styles.resultRow}>
-              <Text style={styles.resultLabel}>{c.result}</Text>
-              <Text style={[styles.result, num, net > 0 ? styles.win : net < 0 ? styles.lose : null]}>{net > 0 ? c.won(net) : net < 0 ? c.lost(-net) : c.even}</Text>
+              <Text style={styles.resultLabel} maxFontSizeMultiplier={1.3}>{c.result}</Text>
+              <Text style={[styles.result, num, net > 0 ? styles.win : net < 0 ? styles.lose : null]} maxFontSizeMultiplier={1.3}>{net > 0 ? c.won(net) : net < 0 ? c.lost(-net) : c.even}</Text>
             </View>
-            <Text style={[styles.note, num]}>{c.balance(chipBalance(loadProfile()))}</Text>
+            <Text style={[styles.note, num]} maxFontSizeMultiplier={1.3}>{c.balance(chipBalance(loadProfile()))}</Text>
             <View style={styles.buttons}>
-              <Button label={lang.games.back} onPress={onExit} />
-              {online ? null : <Button label={c.playAgain} tone="strong" onPress={() => setTable((t) => t + 1)} />}
+              <Button maxFontSizeMultiplier={1.3} label={lang.games.back} testID="back" onPress={onExit} />
+              {online ? null : <Button maxFontSizeMultiplier={1.3} label={c.playAgain} testID="play-again" tone="strong" onPress={() => setTable((t) => t + 1)} />}
             </View>
           </Panel>
         </View>
@@ -229,11 +237,13 @@ export function CasinoHeader({ lang, title, round, onLeave }: { lang: Lang; titl
   return (
     <View>
       <View style={styles.header}>
-        <Button label={lang.s.ui.leaveTable} compact onPress={onLeave} />
-        <Text style={styles.title}>{title}</Text>
-        <Text style={[styles.round, num]}>{round}</Text>
+        <Button maxFontSizeMultiplier={1.3} label={lang.s.ui.leaveTable} testID="leave" compact onPress={onLeave} />
+        <Text style={[styles.title, styles.headerTitle]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+          {title}
+        </Text>
+        <Text style={[styles.round, num]} maxFontSizeMultiplier={1.3}>{round}</Text>
       </View>
-      <Text style={styles.playMoney} numberOfLines={2}>
+      <Text style={styles.playMoney} numberOfLines={2} maxFontSizeMultiplier={1.3}>
         {lang.casino.playMoney}
       </Text>
       <TableBanner />
@@ -243,9 +253,12 @@ export function CasinoHeader({ lang, title, round, onLeave }: { lang: Lang; titl
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
+  table: { flex: 1 },
   centre: { flex: 1, justifyContent: 'center', padding: space.lg },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm },
   title: { ...type.h3, color: ink.hi, textAlign: 'center' },
+  // Between the two it gives way first: the way out and the round stay whole.
+  headerTitle: { flexShrink: 1 },
   round: { ...type.sub, color: ink.mid },
   playMoney: { ...type.caption, color: ink.lo, textAlign: 'center', paddingHorizontal: space.lg, marginTop: 2 },
   body: { ...type.body, color: ink.hi, textAlign: 'center', marginVertical: space.sm },

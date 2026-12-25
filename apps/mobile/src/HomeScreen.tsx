@@ -26,7 +26,7 @@ import { Panel } from './ui/Panel';
 import { TableHero } from './home/TableHero';
 import { MoreGames, type OtherGame } from './home/MoreGames';
 import { RulesSheet } from './games/RulesSheet';
-import type { NetHow } from './games/useNetSession';
+import type { NetHow } from './games/netJoin';
 import { Wordmark } from './home/Wordmark';
 import { PressScale } from './ui/PressScale';
 import type { Settings } from './storage';
@@ -49,12 +49,16 @@ export type Launch =
   | { mode: 'offline' }
   | { mode: 'quick' }
   | { mode: 'create' }
-  | { mode: 'join'; code: string }
+  /**
+   * A code or an invite link: Bela's client first. `handed`: the other client
+   * has already said the code is not for its games, so it is not handed back.
+   */
+  | { mode: 'join'; code: string; handed?: true }
   | { mode: 'gallery' }
   /** One of the games beyond Bela, against the bots. */
   | { mode: 'game'; game: OtherGame; players: number }
   /** One of the games beyond Bela, online (a table joined by code learns its game from the room). */
-  | { mode: 'online'; game: OtherGame | null; how: NetHow };
+  | { mode: 'online'; game: OtherGame | null; how: NetHow; handed?: true };
 
 export function HomeScreen({
   lang,
@@ -161,206 +165,209 @@ export function HomeScreen({
     <AnchorHost map={anchors}>
       <SafeAreaView style={[styles.safe, { backgroundColor: room().page }]}>
         <View style={styles.fill}>
-          {/* iOS: a tap on Enter while the keyboard is up must press it, not
-              only dismiss the keyboard; and the code field scrolls clear of
-              the keyboard instead of hiding under it. Both are no-ops elsewhere. */}
-          <ScrollView
-            contentContainerStyle={styles.scroll}
-            keyboardShouldPersistTaps="handled"
-            automaticallyAdjustKeyboardInsets
-          >
-            {/* identity header */}
-            <View style={[styles.headerRow, stacked && styles.headerWrap]}>
-              <PressScale
-                onPress={onOpenProfile}
-                style={[styles.identity, styles.identityFlex, stacked && styles.identityFull]}
-                hitSlop={6}
-                scaleTo={0.98}
-              >
-                <Avatar id={profile.selectedAvatar} size={42} />
-                <View style={[styles.identityText, styles.identityFlex]}>
-                  <Text style={styles.headerName} numberOfLines={1}>
-                    {settings.nickname.trim() || ui.profile}
-                  </Text>
-                  <Text style={styles.headerLevel}>
-                    {ui.level} {level.level}
-                  </Text>
-                </View>
-              </PressScale>
-
-              <PressScale onPress={onOpenShop} hitSlop={6} accessibilityLabel={ui.walletLabel(coins)}>
-                <Anchor id={anchorId.wallet}>
-                  <View style={styles.coinChip}>
-                    <Text style={styles.coinText}>{coins}</Text>
-                    <Coin size={13} />
-                  </View>
-                </Anchor>
-              </PressScale>
-              <PressScale onPress={onOpenSettings} hitSlop={6} accessibilityLabel={ui.settings} testID="home-settings" style={styles.gear}>
-                <Gear size={22} />
-              </PressScale>
-            </View>
-
-            {/* the brand — a long press opens the deck gallery: review harness and easter egg */}
-            <View style={styles.brand}>
-              <Wordmark height={40} onLongPress={() => onLaunch({ mode: 'gallery' })} />
-              <Text style={styles.sub}>{lang.s.gameToTarget(1001)}</Text>
-            </View>
-
-            {/* the table: online quick play */}
-            <TableHero
-              avatar={profile.selectedAvatar}
-              day={today}
-              label={ui.play}
-              room={room()}
-              onPress={() => go({ mode: 'quick' })}
-              testID="home-play"
-            />
-            {/* The big word never said it goes online, to strangers: the two
-                tiles under it say what they are, and now so does it. */}
-            <Text style={[styles.hint, styles.heroSub]}>{ui.playOnlineSub}</Text>
-
-            {/* the two other ways in */}
-            <View style={[styles.modeRow, stacked && styles.modeColumn]}>
-              <ModeTile
-                icon={<Robot size={22} colour={ink.hi} />}
-                title={ui.playBots}
-                sub={ui.modeBotsSub}
-                onPress={() => go({ mode: 'offline' })}
-                testID="home-offline"
-                stacked={stacked}
-              />
-              <ModeTile
-                icon={<Crown size={22} />}
-                title={ui.privateTable}
-                sub={ui.modePrivateSub}
-                onPress={() => go({ mode: 'create' })}
-                testID="home-create"
-                stacked={stacked}
-              />
-            </View>
-
-            {/* A friend's code, right under the two ways in: it used to sit at
-                the very bottom, below the fold on a phone, and friends told to
-                "type the code" scrolled past the daily bonus looking for it. */}
-            <Panel label={ui.joinByCode}>
-              <View style={styles.joinRow}>
-                <TextInput
-                  value={code}
-                  onChangeText={setCode}
-                  placeholder={ui.tableCode}
-                  placeholderTextColor={ink.mid}
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  style={styles.input}
-                  accessibilityLabel={ui.joinByCode}
-                />
-                <Button
-                  label={ui.enter}
-                  tone={code.trim() ? 'strong' : 'plain'}
-                  style={styles.noShrink}
-                  onPress={() => code.trim() && go({ mode: 'join', code: code.trim() })}
-                  testID="home-join"
-                />
-              </View>
-            </Panel>
-
-            {/* the retention loop, in one place: today's bonus, today's quests */}
-            <Panel label={ui.daily}>
-              <View style={styles.bonusRow}>
-                <View style={styles.bonusText}>
-                  <View style={styles.bonusTitleRow}>
-                    <Text style={styles.bonusTitle} numberOfLines={1}>
-                      {claimable
-                        ? ui.dailyBonus(previewDaily(profile, today).coins)
-                        : ui.bonusClaimed}
+          {/* Under a game's rules sheet the screen steps out for a screen reader. */}
+          <View collapsable={false} style={styles.fill} aria-hidden={rulesFor !== null}>
+            {/* iOS: a tap on Enter while the keyboard is up must press it, not
+                only dismiss the keyboard; and the code field scrolls clear of
+                the keyboard instead of hiding under it. Both are no-ops elsewhere. */}
+            <ScrollView
+              contentContainerStyle={styles.scroll}
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+            >
+              {/* identity header */}
+              <View style={[styles.headerRow, stacked && styles.headerWrap]}>
+                <PressScale
+                  onPress={onOpenProfile}
+                  style={[styles.identity, styles.identityFlex, stacked && styles.identityFull]}
+                  hitSlop={6}
+                  scaleTo={0.98}
+                >
+                  <Avatar id={profile.selectedAvatar} size={42} />
+                  <View style={[styles.identityText, styles.identityFlex]}>
+                    <Text style={styles.headerName} numberOfLines={1}>
+                      {settings.nickname.trim() || ui.profile}
                     </Text>
-                    {claimable && <Coin size={15} />}
-                  </View>
-                  <Text style={styles.hint} numberOfLines={1}>
-                    {claimable && previewDaily(profile, today).streakDays > 1
-                      ? ui.streakDays(profile.streakDays)
-                      : claimable
-                        ? ui.startStreak
-                        : ui.streakDays(profile.streakDays)}
-                  </Text>
-                </View>
-                {claimable ? (
-                  <Anchor id="bonus">
-                    <Button label={ui.claim} tone="strong" sound={null} onPress={collect} />
-                  </Anchor>
-                ) : (
-                  <View style={styles.claimed}>
-                    <Check />
-                  </View>
-                )}
-              </View>
-              {profile.quests.length > 0 && <View style={styles.rule} />}
-              {profile.quests.map((q, i) => (
-                <View key={i} style={styles.questRow}>
-                  <View style={styles.questLeft}>
-                    <Text style={[styles.questText, isQuestComplete(q) && styles.questDone]}>
-                      {ui.questLabel(q.kind)} {q.progress}/{q.target}
+                    <Text style={styles.headerLevel}>
+                      {ui.level} {level.level}
                     </Text>
-                    <View style={styles.questTrack}>
-                      <View
-                        style={[
-                          styles.questFill,
-                          { width: `${Math.round((q.progress / q.target) * 100)}%` },
-                        ]}
-                      />
+                  </View>
+                </PressScale>
+
+                <PressScale onPress={onOpenShop} hitSlop={6} accessibilityLabel={ui.walletLabel(coins)}>
+                  <Anchor id={anchorId.wallet}>
+                    <View style={styles.coinChip}>
+                      <Text style={styles.coinText}>{coins}</Text>
+                      <Coin size={13} />
                     </View>
+                  </Anchor>
+                </PressScale>
+                <PressScale onPress={onOpenSettings} hitSlop={6} accessibilityLabel={ui.settings} testID="home-settings" style={styles.gear}>
+                  <Gear size={22} />
+                </PressScale>
+              </View>
+
+              {/* the brand — a long press opens the deck gallery: review harness and easter egg */}
+              <View style={styles.brand}>
+                <Wordmark height={40} onLongPress={() => onLaunch({ mode: 'gallery' })} />
+                <Text style={styles.sub}>{lang.s.gameToTarget(1001)}</Text>
+              </View>
+
+              {/* the table: online quick play */}
+              <TableHero
+                avatar={profile.selectedAvatar}
+                day={today}
+                label={ui.play}
+                room={room()}
+                onPress={() => go({ mode: 'quick' })}
+                testID="home-play"
+              />
+              {/* The big word never said it goes online, to strangers: the two
+                  tiles under it say what they are, and now so does it. */}
+              <Text style={[styles.hint, styles.heroSub]}>{ui.playOnlineSub}</Text>
+
+              {/* the two other ways in */}
+              <View style={[styles.modeRow, stacked && styles.modeColumn]}>
+                <ModeTile
+                  icon={<Robot size={22} colour={ink.hi} />}
+                  title={ui.playBots}
+                  sub={ui.modeBotsSub}
+                  onPress={() => go({ mode: 'offline' })}
+                  testID="home-offline"
+                  stacked={stacked}
+                />
+                <ModeTile
+                  icon={<Crown size={22} />}
+                  title={ui.privateTable}
+                  sub={ui.modePrivateSub}
+                  onPress={() => go({ mode: 'create' })}
+                  testID="home-create"
+                  stacked={stacked}
+                />
+              </View>
+
+              {/* A friend's code, right under the two ways in: it used to sit at
+                  the very bottom, below the fold on a phone, and friends told to
+                  "type the code" scrolled past the daily bonus looking for it. */}
+              <Panel label={ui.joinByCode}>
+                <View style={styles.joinRow}>
+                  <TextInput
+                    value={code}
+                    onChangeText={setCode}
+                    placeholder={ui.tableCode}
+                    placeholderTextColor={ink.mid}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    style={styles.input}
+                    accessibilityLabel={ui.joinByCode}
+                  />
+                  <Button
+                    label={ui.enter}
+                    tone={code.trim() ? 'strong' : 'plain'}
+                    style={styles.noShrink}
+                    onPress={() => code.trim() && go({ mode: 'join', code: code.trim() })}
+                    testID="home-join"
+                  />
+                </View>
+              </Panel>
+
+              {/* the retention loop, in one place: today's bonus, today's quests */}
+              <Panel label={ui.daily}>
+                <View style={styles.bonusRow}>
+                  <View style={styles.bonusText}>
+                    <View style={styles.bonusTitleRow}>
+                      <Text style={styles.bonusTitle} numberOfLines={1}>
+                        {claimable
+                          ? ui.dailyBonus(previewDaily(profile, today).coins)
+                          : ui.bonusClaimed}
+                      </Text>
+                      {claimable && <Coin size={15} />}
+                    </View>
+                    <Text style={styles.hint} numberOfLines={1}>
+                      {claimable && previewDaily(profile, today).streakDays > 1
+                        ? ui.streakDays(profile.streakDays)
+                        : claimable
+                          ? ui.startStreak
+                          : ui.streakDays(profile.streakDays)}
+                    </Text>
                   </View>
-                  {q.claimed ? (
+                  {claimable ? (
+                    <Anchor id="bonus">
+                      <Button label={ui.claim} tone="strong" sound={null} onPress={collect} />
+                    </Anchor>
+                  ) : (
                     <View style={styles.claimed}>
                       <Check />
                     </View>
-                  ) : isQuestComplete(q) ? (
-                    <Anchor id={`quest:${i}`}>
-                      <Button
-                        label={`+${q.reward}`}
-                        icon={<Coin size={12} />}
-                        tone="strong"
-                        sound={null}
-                        onPress={() => collectQuest(i)}
-                      />
-                    </Anchor>
-                  ) : (
-                    <View style={styles.reward}>
-                      <Text style={styles.questReward}>+{q.reward}</Text>
-                      <Coin size={12} />
-                    </View>
                   )}
                 </View>
-              ))}
-            </Panel>
+                {profile.quests.length > 0 && <View style={styles.rule} />}
+                {profile.quests.map((q, i) => (
+                  <View key={i} style={styles.questRow}>
+                    <View style={styles.questLeft}>
+                      <Text style={[styles.questText, isQuestComplete(q) && styles.questDone]}>
+                        {ui.questLabel(q.kind)} {q.progress}/{q.target}
+                      </Text>
+                      <View style={styles.questTrack}>
+                        <View
+                          style={[
+                            styles.questFill,
+                            { width: `${Math.round((q.progress / q.target) * 100)}%` },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                    {q.claimed ? (
+                      <View style={styles.claimed}>
+                        <Check />
+                      </View>
+                    ) : isQuestComplete(q) ? (
+                      <Anchor id={`quest:${i}`}>
+                        <Button
+                          label={`+${q.reward}`}
+                          icon={<Coin size={12} />}
+                          tone="strong"
+                          sound={null}
+                          onPress={() => collectQuest(i)}
+                        />
+                      </Anchor>
+                    ) : (
+                      <View style={styles.reward}>
+                        <Text style={styles.questReward}>+{q.reward}</Text>
+                        <Coin size={12} />
+                      </View>
+                    )}
+                  </View>
+                ))}
+              </Panel>
 
-            {/* The other tables in the room: the games beyond Bela. */}
-            <MoreGames
-              lang={lang}
-              chips={chips}
-              onPlay={(game, players) => go({ mode: 'game', game, players })}
-              onOnline={(game, how) => go({ mode: 'online', game, how })}
-              onRules={onOpenGameRules}
-            />
+              {/* The other tables in the room: the games beyond Bela. */}
+              <MoreGames
+                lang={lang}
+                chips={chips}
+                onPlay={(game, players) => go({ mode: 'game', game, players })}
+                onOnline={(game, how) => go({ mode: 'online', game, how })}
+                onRules={onOpenGameRules}
+              />
 
-            {/* For whoever has never played bela, or plays it differently at
-                home; the evenings with friends, match by match; and what they
-                add up to. */}
-            <View style={styles.modeRow}>
-              <View style={styles.fill}>
-                <Button label={lang.s.rules.title} tone="plain" onPress={onOpenRules} />
+              {/* For whoever has never played bela, or plays it differently at
+                  home; the evenings with friends, match by match; and what they
+                  add up to. */}
+              <View style={styles.modeRow}>
+                <View style={styles.fill}>
+                  <Button label={lang.s.rules.title} tone="plain" onPress={onOpenRules} />
+                </View>
+                <View style={styles.fill}>
+                  <Button label={ui.historyOpen} tone="plain" onPress={onOpenHistory} />
+                </View>
+                <View style={styles.fill}>
+                  <Button label={ui.statsOpen} tone="plain" onPress={onOpenStats} />
+                </View>
               </View>
-              <View style={styles.fill}>
-                <Button label={ui.historyOpen} tone="plain" onPress={onOpenHistory} />
-              </View>
-              <View style={styles.fill}>
-                <Button label={ui.statsOpen} tone="plain" onPress={onOpenStats} />
-              </View>
-            </View>
 
-            <Text style={styles.disclaimer}>{ui.coinsDisclaimer}</Text>
-          </ScrollView>
+              <Text style={styles.disclaimer}>{ui.coinsDisclaimer}</Text>
+            </ScrollView>
+          </View>
 
           <EffectsOverlay bus={fxBus} />
           {rulesFor ? <RulesSheet lang={lang} game={rulesFor} onClose={onCloseGameRules} /> : null}

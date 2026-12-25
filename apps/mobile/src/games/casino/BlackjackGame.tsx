@@ -74,13 +74,13 @@ export function BlackjackGame({ settings, players, level, onExit }: { settings: 
  * the rank in the corner still reads; only a hand too long even for that
  * takes smaller cards. The usual two to four cards keep their full size.
  */
-function Cards({ cards, width, room }: { cards: (Card52 | null)[]; width: number; room?: number }) {
+function Cards({ cards, width, room, lang }: { cards: (Card52 | null)[]; width: number; room?: number; lang: Lang }) {
   const { w, step } = closeUp(cards.length, width, room);
   return (
     <View style={styles.cards}>
       {cards.map((c, i) => (
         <View key={c ? c.id : `down-${i}`} style={i > 0 ? { marginLeft: step - w } : undefined}>
-          <Card52View card={c} width={w} />
+          <Card52View card={c} width={w} lang={lang} />
         </View>
       ))}
     </View>
@@ -145,9 +145,10 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
     if (e.kind === 'settled' && e.seat === me) {
       if (e.result === 'win' || e.result === 'blackjack') playSfx('win');
       else if (e.result === 'lose') playSfx('lose');
-      // A round of blackjack for the stats and the XP, once however many
-      // hands it was split into: won when it paid more than it took. Every
-      // hand is settled in the same move, so `after` has them all.
+      // A round of blackjack for the statistics (a casino game earns nothing
+      // else), once however many hands it was split into: won when it paid
+      // more than it took. Every hand is settled in the same move, so `after`
+      // has them all.
       if (recorded.current !== after.roundNumber) {
         recorded.current = after.roundNumber;
         played.current = true;
@@ -202,7 +203,12 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
   // players), and their cards grow with the tile and, upright, with the
   // height there is.
   const perRow = Math.min(Math.max(others.length, 1), 4);
-  const tileW = landscape ? (tablet ? 132 : 96) : clamp(tablet ? 132 : 72, (contentW - (perRow - 1) * space.sm) / perRow, tablet ? 180 : 150);
+  const tileW = landscape
+    ? tablet
+      ? 132
+      : // A phone on its side: the dealer's column holds every box in the one row its height has room for.
+        Math.min(96, Math.floor(((win.width - 3 * space.md) / 2 - (perRow - 1) * space.sm) / perRow))
+    : clamp(tablet ? 132 : 72, (contentW - (perRow - 1) * space.sm) / perRow, tablet ? 180 : 150);
   const botW = landscape ? Math.round(tileW * 0.3) : clamp(29, Math.min((tileW - 2 * space.xs - 2) / 2.65, roomH * 0.05), 60);
 
   // Every panel is as tall from the first chip as it will be in play: the
@@ -269,13 +275,13 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
 
   const dealer = (
     <View style={styles.dealer}>
-      <Text style={[styles.dealerTitle, num, dealerBust && styles.bad]}>
+      <Text style={[styles.dealerTitle, num, dealerBust && styles.bad]} maxFontSizeMultiplier={1.3}>
         {t.dealer}
         {v.dealerTotal !== null ? `  ${v.dealerTotal}` : ''}
         {dealerBust ? `  ${t.bust}` : ''}
       </Text>
       <View style={[styles.slot, { minHeight: dealerCardsH }]}>
-        <Cards cards={v.dealer} width={dealerW} room={dealerRoom} />
+        <Cards cards={v.dealer} width={dealerW} room={dealerRoom} lang={lang} />
       </View>
     </View>
   );
@@ -286,20 +292,29 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
         <View key={seat} style={[styles.seat, { width: tileW }, v.turn?.seat === seat && styles.onTurn]}>
           <View style={styles.seatHead}>
             <Avatar id={people[seat]!.avatar} size={22} />
-            <Text style={[styles.seatName, { maxWidth: tileW - 2 * space.xs - 2 - 22 - space.xs }]} numberOfLines={1}>
+            <Text style={[styles.seatName, { maxWidth: tileW - 2 * space.xs - 2 - 22 - space.xs }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {people[seat]!.name}
             </Text>
           </View>
-          <Text style={[styles.seatStack, num]}>{v.out[seat] ? c.out : v.stacks[seat]}</Text>
+          <Text style={[styles.seatStack, num]} maxFontSizeMultiplier={1.3}>{v.out[seat] ? c.out : v.stacks[seat]}</Text>
           {/* On its side the boxes scroll under the dealer by themselves, so a box that grows moves nothing: no room held there. */}
           <View style={[styles.slot, styles.miniSlot, !landscape && { minHeight: botHandH }]}>
             {v.hands[seat]!.map((h, i) => {
               const call = handCall(h, t);
               return (
                 <View key={i} style={styles.miniHand}>
-                  <Cards cards={h.cards} width={botW} room={botRoom} />
-                  <Text style={[styles.mini, num, handValue(h.cards).total > 21 && styles.bad]}>{totalLabel(h, t)}</Text>
-                  {call ? <Text style={[styles.miniCall, outcomeStyle(call.outcome)]}>{call.text}</Text> : null}
+                  <Cards cards={h.cards} width={botW} room={botRoom} lang={lang} />
+                  {/* On a phone on its side the total and the call share a line: under each other, the call fell below the bar. */}
+                  <View style={landscape && !tablet ? styles.miniLine : styles.miniHand}>
+                    <Text style={[styles.mini, num, handValue(h.cards).total > 21 && styles.bad]} maxFontSizeMultiplier={1.3}>
+                      {totalLabel(h, t)}
+                    </Text>
+                    {call ? (
+                      <Text style={[styles.miniCall, outcomeStyle(call.outcome)]} maxFontSizeMultiplier={1.3}>
+                        {call.text}
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
               );
             })}
@@ -317,18 +332,18 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
       <View style={styles.boxHead}>
         <View style={styles.who}>
           <Avatar id={people[me]!.avatar} size={26} />
-          <Text style={styles.meName} numberOfLines={1}>
+          <Text style={styles.meName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {people[me]!.name}
           </Text>
         </View>
         <View style={styles.stackRow} accessible accessibilityLabel={c.balance(myStack)}>
           <ChipDisc value={100} size={16} />
-          <Text style={[styles.meStack, num]}>{myStack}</Text>
+          <Text style={[styles.meStack, num]} maxFontSizeMultiplier={1.3}>{myStack}</Text>
         </View>
       </View>
       <View style={[styles.slot, styles.mySlot, { minHeight: myHandH }]}>
         {myHands.length === 0 ? <ChipPile amount={v.bets[me]!} size={30} /> : null}
-        {out ? <Text style={[styles.call, styles.bad]}>{c.out}</Text> : null}
+        {out ? <Text style={[styles.call, styles.bad]} maxFontSizeMultiplier={1.3}>{c.out}</Text> : null}
         {myHands.length > 0 ? (
           <View style={styles.hands}>
             {myHands.map((h, i) => {
@@ -336,12 +351,12 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
               return (
                 <View key={i} style={[styles.hand, v.turn?.seat === me && v.turn.hand === i && styles.handLive]}>
                   <View style={styles.handRow}>
-                    <Cards cards={h.cards} width={handW} room={handRoom} />
+                    <Cards cards={h.cards} width={handW} room={handRoom} lang={lang} />
                     {/* Once paid, the stake is in the stack (or gone): only the net says how it went. */}
                     <ChipPile amount={h.result === null ? h.bet : 0} size={20} />
                   </View>
-                  <Text style={[styles.total, num, handValue(h.cards).total > 21 && styles.bad]}>{totalLabel(h, t)}</Text>
-                  <Text style={[styles.call, call ? outcomeStyle(call.outcome) : null]} accessibilityLiveRegion="polite">
+                  <Text style={[styles.total, num, handValue(h.cards).total > 21 && styles.bad]} maxFontSizeMultiplier={1.3}>{totalLabel(h, t)}</Text>
+                  <Text style={[styles.call, call ? outcomeStyle(call.outcome) : null]} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3}>
                     {call?.text ?? ''}
                   </Text>
                 </View>
@@ -359,28 +374,28 @@ export function BlackjackTable({ stack, report, finish, lang, settings, leave, p
         <>
           <ChipRow chips={v.chips} canAdd={(x) => v.legalActions.some((a) => a.type === 'BET' && a.amount === x)} onAdd={(x) => game.submit({ type: 'BET', seat: me, amount: x })} />
           <View style={styles.buttons}>
-            <Button label={c.clear} onPress={() => game.submit({ type: 'CLEAR', seat: me })} disabled={!has('CLEAR')} />
+            <Button maxFontSizeMultiplier={1.3} label={c.clear} testID="clear" onPress={() => game.submit({ type: 'CLEAR', seat: me })} disabled={!has('CLEAR')} />
             {/* No bet, no deal: a Deal that silently sat the round out was a trap. */}
-            <Button label={c.deal} tone="strong" onPress={() => game.submit({ type: 'READY', seat: me })} disabled={!has('READY') || v.bets[me] === 0} />
+            <Button maxFontSizeMultiplier={1.3} label={c.deal} testID="deal" tone="strong" onPress={() => game.submit({ type: 'READY', seat: me })} disabled={!has('READY') || v.bets[me] === 0} />
           </View>
         </>
       ) : null}
-      {v.phase === 'BETTING' && !betting && !out ? <Text style={styles.wait}>{c.waitingForBets}</Text> : null}
+      {v.phase === 'BETTING' && !betting && !out ? <Text style={styles.wait} maxFontSizeMultiplier={1.3}>{c.waitingForBets}</Text> : null}
       {playing ? (
         <View style={styles.buttons}>
-          <Button label={t.hit} tone="strong" onPress={() => game.submit({ type: 'HIT', seat: me })} />
-          <Button label={t.stand} onPress={() => game.submit({ type: 'STAND', seat: me })} />
-          {has('DOUBLE') ? <Button label={t.double} onPress={() => game.submit({ type: 'DOUBLE', seat: me })} /> : null}
-          {has('SPLIT') ? <Button label={t.split} onPress={() => game.submit({ type: 'SPLIT', seat: me })} /> : null}
+          <Button maxFontSizeMultiplier={1.3} label={t.hit} testID="hit" tone="strong" onPress={() => game.submit({ type: 'HIT', seat: me })} />
+          <Button maxFontSizeMultiplier={1.3} label={t.stand} testID="stand" onPress={() => game.submit({ type: 'STAND', seat: me })} />
+          {has('DOUBLE') ? <Button maxFontSizeMultiplier={1.3} label={t.double} testID="double" onPress={() => game.submit({ type: 'DOUBLE', seat: me })} /> : null}
+          {has('SPLIT') ? <Button maxFontSizeMultiplier={1.3} label={t.split} testID="split" onPress={() => game.submit({ type: 'SPLIT', seat: me })} /> : null}
         </View>
       ) : null}
       {game.roundOver || game.matchOver ? (
         <View style={styles.buttons}>
           {myHands.length > 0 ? (
-            <Text style={[styles.net, num, net > 0 ? styles.good : net < 0 ? styles.bad : null]}>{net > 0 ? c.won(net) : net < 0 ? c.lost(-net) : c.push}</Text>
+            <Text style={[styles.net, num, net > 0 ? styles.good : net < 0 ? styles.bad : null]} maxFontSizeMultiplier={1.3}>{net > 0 ? c.won(net) : net < 0 ? c.lost(-net) : c.push}</Text>
           ) : null}
           {/* Out of chips or the last round: the cash-out sheet comes instead. */}
-          {!over ? <Button label={lang.osmice.nextRound} tone="strong" onPress={game.nextRound} /> : null}
+          {!over ? <Button maxFontSizeMultiplier={1.3} label={lang.osmice.nextRound} testID="next-round" tone="strong" onPress={game.nextRound} /> : null}
         </View>
       ) : null}
     </View>
@@ -460,6 +475,7 @@ const styles = StyleSheet.create({
   seatName: { ...type.caption, color: ink.hi },
   seatStack: { ...type.caption, color: ink.mid },
   miniHand: { alignItems: 'center' },
+  miniLine: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: space.xs },
   mini: { ...type.caption, color: ink.hi },
   // A tile is as wide as its row allows and no wider: a long call ("Blackjack 3:2") wraps under the hand instead of widening it.
   miniCall: { ...type.caption, fontFamily: font.bold, textAlign: 'center', maxWidth: '100%' },

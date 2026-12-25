@@ -37,6 +37,15 @@ export function troubleOf(err: unknown): Trouble {
   return 'server';
 }
 
+/**
+ * The code is good, only for a table of another game (4305): the client that
+ * plays the rest can take the code over (App.tsx), so the player never has to
+ * know which of the two code boxes it belonged in.
+ */
+export function isWrongGame(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === WRONG_GAME_CODE;
+}
+
 /** Trying again can help only when the fault was the line or the server. */
 export function retryHelps(t: Trouble | null): boolean {
   return t === 'offline' || t === 'server';

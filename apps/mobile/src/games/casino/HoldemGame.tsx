@@ -160,8 +160,9 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
     if (e.kind === 'acted' && e.action === 'check') playSfx('knock');
     if (e.kind === 'potWon') {
       playSfx(e.winners.includes(me) ? 'win' : 'coin');
-      // A hand of Hold'em for the stats and the XP, once per hand however many
-      // pots it had: won when it paid more than it took.
+      // A hand of Hold'em for the statistics (a casino game earns nothing
+      // else), once per hand however many pots it had: won when it paid more
+      // than it took.
       if (dealtIn.current === after.handNumber && after.lastResult) {
         dealtIn.current = null;
         played.current = true;
@@ -225,6 +226,9 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
   const sideCrowd = landscape && !tablet && others.length > 6;
   const paneW = ((contentW - 2 * space.md) * 5) / 12;
   const compact = (upright && others.length > 4 && win.height < 860) || sideCrowd;
+  // A small phone upright: the panels close up, so my cards stay whole above
+  // the bar even with its row of raises.
+  const tight = upright && win.height < 760;
   const boardW = landscape
     ? clamp(30, Math.min(((contentW * 4) / 12 - 2 * space.md - 4 * space.xs) / 5, roomH * 0.28), 88)
     : clamp(36, Math.min((contentW - 2 * space.md - 4 * space.xs) / 5, win.height * (compact ? 0.064 : 0.07)), 88);
@@ -241,6 +245,12 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
   const seatCardW = Math.round(tileW * 0.28);
 
   const myTurn = game.myTurn;
+  // My turn has its own soft cue, once per decision: whoever closes a street
+  // and is first on the next one is on turn twice in a row, with nothing between.
+  const decision = myTurn ? `${v.handNumber}:${v.board.length}` : null;
+  useEffect(() => {
+    if (decision !== null) playSfx('turn');
+  }, [decision]);
   const has = (type: HoldemAction['type']) => v.legalActions.some((a) => a.type === type);
   const betWord = v.currentBet === 0 ? t.bet : t.raiseTo;
   const presets = raisePresets(v, t);
@@ -253,16 +263,40 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
   // At hand over the pot is paid out and the view's reads 0: show what was won.
   const pot = r ? r.pots.reduce((a, p) => a + p.amount, 0) : v.pot;
 
+  // Whose turn it is, in words: a border's colour alone says it to nobody who cannot see it.
+  const turnLine = handOver || v.toAct === null ? null : v.toAct === me ? lang.osmice.yourTurn : lang.osmice.turnOf(people[v.toAct]!.name);
+
+  // Said with the board, so a second turn in a row is new words, not the same line left standing.
+  const turnSaid = turnLine === null ? undefined : [turnLine, ...v.board.map((card) => lang.casino.card(card.rank, card.suit))].join(', ');
+
+  /** A seat's tile in one breath for a screen reader: who, their chips and bet, where they stand, what they showed. */
+  const seatSaid = (seat: number): string => {
+    const p = v.players[seat]!;
+    const shown = shownOf(seat);
+    const n = netOf(seat);
+    return [
+      people[seat]!.name,
+      v.button === seat ? lang.blackjack.dealer : null,
+      p.status === 'out' ? c.out : c.balance(p.stack),
+      p.bet > 0 ? `${c.bet} ${p.bet}` : null,
+      p.status === 'folded' ? t.folded : !handOver && p.status === 'allIn' ? t.allIn : null,
+      ...(shown ? [...shown.hole.map((x) => c.card(x.rank, x.suit)), t.category[shown.category]] : []),
+      n > 0 ? c.won(n) : n < 0 ? c.lost(-n) : null,
+    ]
+      .filter((x) => x !== null)
+      .join(', ');
+  };
+
   /** One line under a seat: what the hand did to it, else all in, else folded. */
   const status = (seat: number) => {
     const p = v.players[seat]!;
     const n = netOf(seat);
-    if (n > 0) return <Text style={[styles.tag, styles.plus, num]}>{c.won(n)}</Text>;
-    if (n < 0) return <Text style={[styles.tag, styles.minus, num]}>{c.lost(-n)}</Text>;
+    if (n > 0) return <Text style={[styles.tag, styles.plus, num]} maxFontSizeMultiplier={1.3}>{c.won(n)}</Text>;
+    if (n < 0) return <Text style={[styles.tag, styles.minus, num]} maxFontSizeMultiplier={1.3}>{c.lost(-n)}</Text>;
     // 'All in' is about the hand in play: gone once it is over.
-    if (!handOver && p.status === 'allIn') return <Text style={[styles.tag, styles.allIn]}>{t.allIn}</Text>;
-    if (p.status === 'folded') return <Text style={[styles.tag, styles.folded]}>{t.folded}</Text>;
-    if (p.status === 'out' && compact && seat !== me) return <Text style={[styles.tag, styles.folded]}>{c.out}</Text>;
+    if (!handOver && p.status === 'allIn') return <Text style={[styles.tag, styles.allIn]} maxFontSizeMultiplier={1.3}>{t.allIn}</Text>;
+    if (p.status === 'folded') return <Text style={[styles.tag, styles.folded]} maxFontSizeMultiplier={1.3}>{t.folded}</Text>;
+    if (p.status === 'out' && compact && seat !== me) return <Text style={[styles.tag, styles.folded]} maxFontSizeMultiplier={1.3}>{c.out}</Text>;
     return null;
   };
 
@@ -271,12 +305,12 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
     // A compact tile has no room for the word beside the face: it goes under the cards instead.
     if (p.status === 'out' && compact) return null;
     return p.status === 'out' ? (
-      <Text style={styles.seatStack}>{c.out}</Text>
+      <Text style={styles.seatStack} maxFontSizeMultiplier={1.3}>{c.out}</Text>
     ) : (
       <View style={styles.stackRow} accessible accessibilityLabel={c.balance(p.stack)}>
         {/* A narrow compact tile has the face and the number beside it, and no room for the chip as well. */}
         {compact && tileW < 68 ? null : <ChipDisc value={100} size={11} />}
-        <Text style={[styles.seatStack, num]}>{p.stack}</Text>
+        <Text style={[styles.seatStack, num]} maxFontSizeMultiplier={1.3}>{p.stack}</Text>
       </View>
     );
   };
@@ -289,6 +323,8 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
     return (
       <View
         key={seat}
+        accessible
+        accessibilityLabel={seatSaid(seat)}
         style={[
           styles.seat,
           { width: tileW },
@@ -307,8 +343,8 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
               {stackOf(seat)}
             </View>
             <View style={[styles.seatHead, styles.narrow]}>
-              {v.button === seat ? <Text style={styles.button}>{t.button}</Text> : null}
-              <Text style={[styles.seatName, styles.shrink]} numberOfLines={1}>
+              {v.button === seat ? <Text style={styles.button} maxFontSizeMultiplier={1.3}>{t.button}</Text> : null}
+              <Text style={[styles.seatName, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 {people[seat]!.name}
               </Text>
             </View>
@@ -317,9 +353,9 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
           <>
             <View style={styles.seatHead}>
               <Avatar id={people[seat]!.avatar} size={22} />
-              {v.button === seat ? <Text style={styles.button}>{t.button}</Text> : null}
+              {v.button === seat ? <Text style={styles.button} maxFontSizeMultiplier={1.3}>{t.button}</Text> : null}
             </View>
-            <Text style={styles.seatName} numberOfLines={1}>
+            <Text style={styles.seatName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {people[seat]!.name}
             </Text>
             {stackOf(seat)}
@@ -328,12 +364,12 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
         <View style={styles.seatCards}>
           <View style={styles.cards}>
             {cards.map((card, i) => (
-              <Card52View key={card ? card.id : i} card={card} width={seatCardW} />
+              <Card52View key={card ? card.id : i} card={card} width={seatCardW} lang={lang} />
             ))}
           </View>
           <ChipPile amount={p.bet} size={12} />
         </View>
-        {shown ? <Text style={styles.cat}>{t.category[shown.category]}</Text> : null}
+        {shown ? <Text style={styles.cat} maxFontSizeMultiplier={1.3}>{t.category[shown.category]}</Text> : null}
         {status(seat)}
       </View>
     );
@@ -346,17 +382,24 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
   );
 
   const boardPane = (
-    <View style={[styles.board, landscape && styles.paneFill]}>
+    <View style={[styles.board, landscape && styles.paneFill, tight && styles.panelTight]}>
       <View style={styles.cards}>
         {Array.from({ length: 5 }, (_, i) => v.board[i] ?? null).map((card, i) =>
-          card ? <Card52View key={card.id} card={card} width={boardW} /> : <View key={i} style={[styles.slot, { width: boardW, height: Math.round(boardW * 1.5) }]} />,
+          card ? <Card52View key={card.id} card={card} width={boardW} lang={lang} /> : <View key={i} style={[styles.slot, { width: boardW, height: Math.round(boardW * 1.5) }]} />,
         )}
       </View>
-      <Text style={[styles.pot, num]}>{t.pot(pot)}</Text>
-      <Text style={[styles.blinds, num]}>{t.blinds(v.smallBlind, v.bigBlind)}</Text>
+      <Text style={[styles.pot, num]} maxFontSizeMultiplier={1.3}>{t.pot(pot)}</Text>
+      <Text style={[styles.blinds, num]} maxFontSizeMultiplier={1.3}>{t.blinds(v.smallBlind, v.bigBlind)}</Text>
+      {/* Said aloud when it comes round to me; the others' turns are there to
+          be read, not announced: a bot a second would talk over the hand. */}
+      {turnLine !== null ? (
+        <Text style={[styles.line, myTurn && styles.lineMine]} accessibilityLiveRegion={myTurn ? 'polite' : 'none'} accessibilityLabel={turnSaid} maxFontSizeMultiplier={1.3}>
+          {turnLine}
+        </Text>
+      ) : null}
       <View accessibilityLiveRegion="polite" style={styles.lines}>
         {lines.map((l, i) => (
-          <Text key={i} style={styles.line}>
+          <Text key={i} style={styles.line} maxFontSizeMultiplier={1.3}>
             {l}
           </Text>
         ))}
@@ -367,35 +410,39 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
   const folded = mine.status === 'folded';
   const myShown = shownOf(me);
   const myBox = (
-    <View style={[styles.box, landscape && styles.paneFill, myTurn && styles.onTurn, netOf(me) > 0 && styles.won]}>
+    <View style={[styles.box, landscape && styles.paneFill, tight && styles.panelTight, myTurn && styles.onTurn, netOf(me) > 0 && styles.won]}>
       {/* The name on the left, the stack on the right: never read as one phrase. */}
       <View style={styles.boxHead}>
         <View style={styles.who}>
           <Avatar id={people[me]!.avatar} size={26} />
-          {v.button === me ? <Text style={styles.button}>{t.button}</Text> : null}
-          <Text style={styles.meName} numberOfLines={1}>
+          {v.button === me ? (
+            <Text style={styles.button} accessibilityLabel={lang.blackjack.dealer} maxFontSizeMultiplier={1.3}>
+              {t.button}
+            </Text>
+          ) : null}
+          <Text style={styles.meName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {people[me]!.name}
           </Text>
         </View>
         {out ? (
-          <Text style={styles.meStack}>{c.out}</Text>
+          <Text style={styles.meStack} maxFontSizeMultiplier={1.3}>{c.out}</Text>
         ) : (
           <View style={styles.stackRow} accessible accessibilityLabel={c.balance(mine.stack)}>
             <ChipDisc value={100} size={16} />
-            <Text style={[styles.meStack, num]}>{mine.stack}</Text>
+            <Text style={[styles.meStack, num]} maxFontSizeMultiplier={1.3}>{mine.stack}</Text>
           </View>
         )}
       </View>
       <View style={styles.mineRow}>
         <View style={[styles.cards, styles.mine, folded && styles.dim]}>
           {mine.hole.map((card) => (
-            <Card52View key={card.id} card={card} width={myW} />
+            <Card52View key={card.id} card={card} width={myW} lang={lang} />
           ))}
         </View>
         <ChipPile amount={mine.bet} size={20} />
       </View>
       <View style={styles.captions}>
-        {myShown ? <Text style={styles.cat}>{t.category[myShown.category]}</Text> : null}
+        {myShown ? <Text style={styles.cat} maxFontSizeMultiplier={1.3}>{t.category[myShown.category]}</Text> : null}
         {status(me)}
       </View>
     </View>
@@ -428,7 +475,7 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
           <View style={styles.meWide}>{myBox}</View>
         </View>
       ) : (
-        <ScrollView style={styles.fill} contentContainerStyle={styles.tall}>
+        <ScrollView style={styles.fill} contentContainerStyle={[styles.tall, tight && styles.tallTight]}>
           {othersPane}
           {boardPane}
           {myBox}
@@ -439,17 +486,19 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
         {myTurn ? (
           <>
             <View style={styles.buttons}>
-              {has('FOLD') ? <Button label={t.fold} onPress={() => game.submit({ type: 'FOLD', seat: me })} /> : null}
-              {has('CHECK') ? <Button label={t.check} tone="strong" onPress={() => game.submit({ type: 'CHECK', seat: me })} /> : null}
-              {has('CALL') ? <Button label={t.call(v.toCall)} tone="strong" onPress={() => game.submit({ type: 'CALL', seat: me })} /> : null}
+              {has('FOLD') ? <Button maxFontSizeMultiplier={1.3} label={t.fold} testID="fold" onPress={() => game.submit({ type: 'FOLD', seat: me })} /> : null}
+              {has('CHECK') ? <Button maxFontSizeMultiplier={1.3} label={t.check} testID="check" tone="strong" onPress={() => game.submit({ type: 'CHECK', seat: me })} /> : null}
+              {has('CALL') ? <Button maxFontSizeMultiplier={1.3} label={t.call(v.toCall)} testID="call" tone="strong" onPress={() => game.submit({ type: 'CALL', seat: me })} /> : null}
             </View>
             {presets.length > 0 ? (
               <View style={styles.buttons}>
-                {presets.map((p) => (
-                  <Button
+                {presets.map((p, i) => (
+                  <Button maxFontSizeMultiplier={1.3}
                     key={p.to}
                     label={`${p.label} · ${p.to}`}
-                    accessibilityLabel={betWord(p.to)}
+                    // Which preset it is as well as the amount: "Sve" is the one not to press by mistake.
+                    accessibilityLabel={`${p.label}, ${betWord(p.to)}`}
+                    testID={`raise-${i}`}
                     compact
                     onPress={() => game.submit({ type: 'RAISE', seat: me, to: p.to })}
                   />
@@ -459,7 +508,7 @@ export function HoldemTable({ report, finish, lang, settings, leave, players, me
           </>
         ) : game.roundOver && !over ? (
           <View style={styles.buttons}>
-            <Button label={lang.osmice.nextRound} tone="strong" onPress={game.nextRound} />
+            <Button maxFontSizeMultiplier={1.3} label={lang.osmice.nextRound} testID="next-round" tone="strong" onPress={game.nextRound} />
           </View>
         ) : null}
       </View>
@@ -471,6 +520,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   // Upright: the others, the board and my hand spread down the room there is.
   tall: { flexGrow: 1, justifyContent: 'space-evenly', padding: space.md, gap: space.md },
+  tallTight: { paddingVertical: space.xs, gap: space.sm },
+  panelTight: { paddingVertical: space.xs, gap: 2 },
   // On its side: three panes in a row, each filling the height.
   wide: { flex: 1, flexDirection: 'row', padding: space.md, gap: space.md },
   othersWide: { flex: 5, flexBasis: 0 },
@@ -505,6 +556,7 @@ const styles = StyleSheet.create({
   blinds: { ...type.caption, color: ink.mid },
   lines: { alignItems: 'center', gap: 2 },
   line: { ...type.sub, color: ink.hi, textAlign: 'center' },
+  lineMine: { fontFamily: font.bold, color: theme.accent },
   box: { padding: space.md, borderRadius: radius.md, backgroundColor: surface.panel, borderWidth: 1, borderColor: stroke.hair, gap: space.sm, alignItems: 'center' },
   boxHead: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   who: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexShrink: 1 },

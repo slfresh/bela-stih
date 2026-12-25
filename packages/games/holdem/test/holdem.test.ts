@@ -458,7 +458,9 @@ describe('the hold’em golden corpus', () => {
   };
   it('replays hand for hand', () => {
     const now = { headsUp: record(2, 1), six: record(6, 2), nine: record(9, 3) };
-    if (process.env.GOLDEN_UPDATE === '1' || !existsSync(FILE)) writeFileSync(FILE, JSON.stringify(now, null, 2) + '\n');
+    if (process.env.GOLDEN_UPDATE === '1') writeFileSync(FILE, JSON.stringify(now, null, 2) + '\n');
+    // A lost reference must fail, not be written anew from whatever the code does today.
+    expect(existsSync(FILE), 'no golden.json: run once with GOLDEN_UPDATE=1').toBe(true);
     const was = JSON.parse(readFileSync(FILE, 'utf8')) as typeof now;
     for (const k of Object.keys(now) as (keyof typeof now)[]) {
       const first = now[k].findIndex((h, i) => h !== was[k][i]);

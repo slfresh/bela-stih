@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { room } from '../cosmetics';
 import {
   AccessibilityInfo,
@@ -56,7 +56,7 @@ import { acceptConduct, conductAccepted } from '../storage';
 import { useRemoteConfig } from '../remoteConfig';
 
 /** Where an app too old for the server goes to update: the Play listing (the web is always current). */
-const STORE_URL = Platform.OS === 'android' ? 'market://details?id=com.slfresh.belastih' : 'https://play.google.com/store/apps/details?id=com.slfresh.belastih';
+export const STORE_URL = Platform.OS === 'android' ? 'market://details?id=com.slfresh.belastih' : 'https://play.google.com/store/apps/details?id=com.slfresh.belastih';
 
 /**
  * An online game. Everything about the rules comes from the server; this only
@@ -68,12 +68,15 @@ export function OnlineGame({
   onSettingsChange,
   mode,
   joinCode,
+  onOtherGame,
   onExit,
 }: {
   settings: Settings;
   onSettingsChange?: (s: Settings) => void;
   mode: 'quick' | 'create' | 'join';
   joinCode?: string;
+  /** The code opens a table of another game: hand it to the client that plays those. Absent once it has been handed over. */
+  onOtherGame?: (code: string) => void;
   onExit: () => void;
 }) {
   // Not on the web: the Wake Lock API needs a gesture and a secure context,
@@ -206,6 +209,12 @@ export function OnlineGame({
     // Intentionally runs once: reconnecting is an explicit user action.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Before the paint, so "no such table" never flashes on the way there.
+  useLayoutEffect(() => {
+    if (net.wrongGame && joinCode) onOtherGame?.(joinCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal
+  }, [net.wrongGame]);
 
   // Same celebration wiring as offline: coins to the wallet, confetti on a win.
   // One cascade per banner. A match's award is MERGED onto the last deal's

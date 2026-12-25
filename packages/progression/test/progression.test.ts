@@ -587,6 +587,76 @@ describe('the games beyond Bela', () => {
   });
 });
 
+describe('a casino game (played for chips)', () => {
+  const CASINO = ['holdem', 'blackjack', 'baccarat'];
+  /** A day whose quests include winning a match (250 coins), the one quest a game beyond Bela can feed. */
+  const winMatchDay = async () => {
+    const { questsForDay } = await import('@belot/progression');
+    for (let d = 1; d <= 31; d++) {
+      const day = `2026-01-${String(d).padStart(2, '0')}`;
+      if (questsForDay(day).some((q) => q.kind === 'winMatch')) return day;
+    }
+    throw new Error('no such day in January');
+  };
+
+  it('pays no coins, no XP, no level and no quest, however much is won; the statistics count', async () => {
+    const { applyRoundOutcome, applyGameMatchOutcome, claimQuest, ensureQuests, emptyProfile, gameStats, levelFromXp } = await import('@belot/progression');
+    const day = await winMatchDay();
+    for (const game of CASINO) {
+      const start = ensureQuests(emptyProfile(), day);
+      let p = start;
+      for (let i = 0; i < 200; i++) {
+        const r = applyRoundOutcome(p, game, true, day);
+        expect(r.award).toMatchObject({ xp: 0, coins: 0, levelUp: null });
+        p = r.profile;
+      }
+      for (const won of [true, false, true]) {
+        const m = applyGameMatchOutcome(p, game, won, day);
+        expect(m.award).toMatchObject({ xp: 0, coins: 0, levelUp: null });
+        p = m.profile;
+      }
+      expect(gameStats(p, game)).toEqual({ roundsPlayed: 200, roundsWon: 200, matchesPlayed: 3, matchesWon: 2 });
+      // Nothing to claim either: every quest is where it was, and claiming them all pays nothing.
+      expect(p.quests, game).toEqual(start.quests);
+      for (let i = 0; i < p.quests.length; i++) p = claimQuest(p, i).profile;
+      expect({ coins: p.coins, xp: p.xp, level: levelFromXp(p.xp) }, game).toEqual({ coins: start.coins, xp: 0, level: 1 });
+      // The tally apart, the profile is the one that sat down.
+      expect({ ...p, games: undefined }).toEqual({ ...start, games: undefined });
+    }
+  });
+
+  it('is what any game is until it is listed as rewarded, and only Osmice is', async () => {
+    const { applyRoundOutcome, applyGameMatchOutcome, emptyProfile, paysRewards } = await import('@belot/progression');
+    expect(paysRewards('osmice')).toBe(true);
+    for (const game of [...CASINO, 'roulette', 'Osmice', '']) {
+      expect(paysRewards(game), game).toBe(false);
+      expect(applyRoundOutcome(emptyProfile(), game, true).award.coins, game).toBe(0);
+      expect(applyGameMatchOutcome(emptyProfile(), game, true).award.coins, game).toBe(0);
+    }
+  });
+});
+
+describe('Osmice across midnight', () => {
+  it('counts a match that ends on the new day for the new day, as Bela does', async () => {
+    const { applyRoundOutcome, applyGameMatchOutcome, ensureQuests, emptyProfile, questsForDay } = await import('@belot/progression');
+    const has = (d: string) => questsForDay(d).some((q) => q.kind === 'winMatch');
+    let yesterday = '';
+    let today = '';
+    for (let d = 1; d < 31 && !today; d++) {
+      const [a, b] = [d, d + 1].map((x) => `2026-01-${String(x).padStart(2, '0')}`);
+      if (has(a!) && has(b!)) [yesterday, today] = [a!, b!];
+    }
+    expect(today).not.toBe('');
+    const p = ensureQuests(emptyProfile(), yesterday);
+    const won = applyGameMatchOutcome(p, 'osmice', true, today).profile;
+    expect(won.questDay).toBe(today);
+    expect(won.quests.find((q) => q.kind === 'winMatch')!.progress).toBe(1);
+    // A round rolls the board over too, and the same day's progress is kept.
+    expect(applyRoundOutcome(p, 'osmice', false, today).profile.questDay).toBe(today);
+    expect(applyRoundOutcome(won, 'osmice', true, today).profile.quests).toEqual(won.quests);
+  });
+});
+
 describe('play-money chips', () => {
   it('start at the floor, buy in and cash out, and top up once a day', async () => {
     const { chipBalance, buyIn, cashOut, refillChips, CHIPS_FLOOR, emptyProfile } = await import('@belot/progression');

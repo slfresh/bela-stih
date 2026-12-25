@@ -44,7 +44,7 @@ export function ChipPile({ amount, size = 22 }: { amount: number; size?: number 
   return (
     <View style={styles.pile} accessibilityLabel={String(amount)}>
       <ChipDisc value={top} size={size} />
-      <Text style={[styles.pileText, num]}>{amount}</Text>
+      <Text style={[styles.pileText, num]} maxFontSizeMultiplier={1.3}>{amount}</Text>
     </View>
   );
 }
@@ -85,10 +85,11 @@ export function ChipRow({
             accessibilityLabel={picker && label ? label(v) : `+${v}`}
             accessibilityState={picker ? { selected: on, disabled: !ok } : { disabled: !ok }}
             sound={picker ? 'tap' : 'arm'}
+            testID={`chip-${v}`}
           >
             <View style={[styles.chip, on && styles.chipOn, !ok && styles.dim]}>
               <ChipDisc value={v} size={40} />
-              <Text style={[styles.chipText, num, on && styles.chipTextOn]}>{v}</Text>
+              <Text style={[styles.chipText, num, on && styles.chipTextOn]} maxFontSizeMultiplier={1.3}>{v}</Text>
             </View>
           </PressScale>
         );

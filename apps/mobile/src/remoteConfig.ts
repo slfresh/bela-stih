@@ -11,7 +11,9 @@ import { kvGet, kvSet } from './storage';
  * from the door's refusal, with the way to the store beside it, and a server
  * closed for a moment says so the same way: net/trouble.ts.) A server from
  * before 1.6.0 answers /health without the block: it has no switches, so
- * nothing is off. Cached on the device, so the last answer applies from the
+ * nothing is off. Beside the block, /health lists the `games` this server has
+ * tables for and has not closed; a server from before the other games lists
+ * none, and they are not offered online there. Cached on the device, so the last answer applies from the
  * first frame; refreshed at launch and every five minutes.
  */
 export interface AppConfig {
@@ -19,6 +21,8 @@ export interface AppConfig {
   strangerClips: boolean;
   gifts: boolean;
   emotes: boolean;
+  /** The games /health lists as open online; empty until a server has said so. */
+  games: readonly string[];
   /** When this was read from the server; 0 for the defaults. */
   fetchedAt: number;
 }
@@ -28,6 +32,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   strangerClips: true,
   gifts: true,
   emotes: true,
+  games: [],
   fetchedAt: 0,
 };
 
@@ -36,7 +41,13 @@ export const REFRESH_MS = 5 * 60_000;
 /** /health beside the game socket: wss:// -> https://, ws:// -> http://. */
 export const HEALTH_URL = `${SERVER_URL.replace(/^ws/, 'http')}/health`;
 
-/** The `config` block of a /health answer, each field its own type or the default; null when there is none. */
+/** The games a /health answer lists as open; none when it has no list. */
+function gamesOf(health: unknown): string[] {
+  const g = (health as { games?: unknown } | null)?.games;
+  return Array.isArray(g) ? g.filter((x): x is string => typeof x === 'string') : [];
+}
+
+/** The `config` block of a /health answer (with the `games` listed beside it), each field its own type or the default; null when there is none. */
 export function parseAppConfig(health: unknown, now: number): AppConfig | null {
   const c = (health as { config?: unknown } | null)?.config;
   if (c === null || typeof c !== 'object') return null;
@@ -47,6 +58,7 @@ export function parseAppConfig(health: unknown, now: number): AppConfig | null {
     strangerClips: bool('strangerClips'),
     gifts: bool('gifts'),
     emotes: bool('emotes'),
+    games: gamesOf(health),
     fetchedAt: now,
   };
 }
@@ -56,13 +68,15 @@ function switchless(health: unknown): boolean {
   return health !== null && typeof health === 'object' && (health as { ok?: unknown }).ok === true && !('config' in health);
 }
 
-function cached(): AppConfig {
+/** What the device kept from the last answer. */
+export function cached(): AppConfig {
   try {
     const raw = kvGet(KEY);
     if (!raw) return DEFAULT_APP_CONFIG;
-    const c = parseAppConfig({ config: JSON.parse(raw) }, 0);
+    const kept = JSON.parse(raw) as { games?: unknown; fetchedAt?: unknown } | null;
+    const c = parseAppConfig({ config: kept, games: kept?.games }, 0);
     if (!c) return DEFAULT_APP_CONFIG;
-    const at = (JSON.parse(raw) as { fetchedAt?: unknown }).fetchedAt;
+    const at = kept?.fetchedAt;
     return { ...c, fetchedAt: typeof at === 'number' ? at : 0 };
   } catch {
     return DEFAULT_APP_CONFIG;
@@ -78,7 +92,7 @@ export async function fetchAppConfig(url = HEALTH_URL, now = Date.now()): Promis
     // so nothing is off there: a kill cached from a newer server must not
     // outlive it and keep the mic and the gifts hidden. Anything else without
     // a readable block (an outage, a garbled answer) keeps the last one.
-    const c = parseAppConfig(health, now) ?? (switchless(health) ? { ...DEFAULT_APP_CONFIG, fetchedAt: now } : null);
+    const c = parseAppConfig(health, now) ?? (switchless(health) ? { ...DEFAULT_APP_CONFIG, games: gamesOf(health), fetchedAt: now } : null);
     if (c) kvSet(KEY, JSON.stringify(c));
     return c;
   } catch {

@@ -21,6 +21,7 @@ export function Button({
   icon,
   accessibilityLabel,
   testID,
+  maxFontSizeMultiplier,
   disabled = false,
 }: {
   label: string;
@@ -29,6 +30,8 @@ export function Button({
   accessibilityLabel?: string;
   /** For the device flows (apps/mobile/maestro). */
   testID?: string;
+  /** How far the system's font size may grow the label: for a bar of fixed height. */
+  maxFontSizeMultiplier?: number;
   tone?: 'plain' | 'strong' | 'bela';
   /** Landscape rail size: caption type and tighter padding; labels can wrap. */
   compact?: boolean;
@@ -62,6 +65,7 @@ export function Button({
     >
       {icon}
       <Text
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
         style={[styles.text, tone === 'bela' && !disabled && styles.textBela, compact && styles.textCompact, disabled && styles.disabled]}
       >
         {label}

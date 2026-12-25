@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import type { NetHow } from '../games/useNetSession';
+import type { NetHow } from '../games/netJoin';
 import type { Lang } from '@belot/i18n';
 import { OsmiceCard } from '../games/osmice/OsmiceCard';
 import { Card52View } from '../games/casino/Card52';
 import { ChipDisc } from '../games/casino/Chips';
 import { Button } from '../ui/Button';
 import { Panel } from '../ui/Panel';
+import { useRemoteConfig } from '../remoteConfig';
 import { PressScale } from '../ui/PressScale';
 import { font, ink, num, radius, space, stroke, surface, theme, type } from '../theme';
 
@@ -42,7 +43,22 @@ const chosen = new Map<OtherGame, number>();
 type OnOnline = (game: OtherGame | null, how: NetHow) => void;
 type OnRules = (game: OtherGame) => void;
 
-function GameRow({ row, lang, onPlay, onOnline, onRules }: { row: Row; lang: Lang; onPlay: (game: OtherGame, players: number) => void; onOnline: OnOnline; onRules: OnRules }) {
+function GameRow({
+  row,
+  lang,
+  online,
+  onPlay,
+  onOnline,
+  onRules,
+}: {
+  row: Row;
+  lang: Lang;
+  /** The server has tables for this game open. */
+  online: boolean;
+  onPlay: (game: OtherGame, players: number) => void;
+  onOnline: OnOnline;
+  onRules: OnRules;
+}) {
   const g = lang.games;
   const [players, setPlayersState] = useState(() => chosen.get(row.game) ?? row.initial);
   const setPlayers = (n: number) => {
@@ -67,6 +83,7 @@ function GameRow({ row, lang, onPlay, onOnline, onRules }: { row: Row; lang: Lan
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`${lang.s.rules.title}: ${row.name}`}
+            testID={`rules-${row.game}`}
             style={styles.rulesLink}
           >
             <Text style={styles.rulesText}>{lang.s.rules.title}</Text>
@@ -81,6 +98,7 @@ function GameRow({ row, lang, onPlay, onOnline, onRules }: { row: Row; lang: Lan
             onPress={() => setPlayers(n)}
             accessibilityRole="button"
             accessibilityLabel={`${row.name}, ${g.players}: ${n}`}
+            testID={`seats-${row.game}-${n}`}
             accessibilityState={{ selected: players === n }}
           >
             <View style={[styles.chip, players === n && styles.chipOn]}>
@@ -89,24 +107,28 @@ function GameRow({ row, lang, onPlay, onOnline, onRules }: { row: Row; lang: Lan
           </PressScale>
         ))}
       </View>
-      <Button label={g.play} tone="strong" accessibilityLabel={`${g.play}: ${row.name}`} onPress={() => onPlay(row.game, players)} />
+      <Button label={g.play} tone="strong" accessibilityLabel={`${g.play}: ${row.name}`} testID={`play-${row.game}`} onPress={() => onPlay(row.game, players)} />
       {/* Online: strangers at quick play, at the game's standard table (the
           button says how many: the picker above does not reach it), or a
           private table for as many as picked, to share by code. */}
-      <View style={styles.onlineRow}>
-        <OnlineButton
-          title={g.quickPlay}
-          size={g.tableOf(row.quick)}
-          accessibilityLabel={`${g.quickPlaySeats(row.quick)}: ${row.name}`}
-          onPress={() => onOnline(row.game, { kind: 'quick' })}
-        />
-        <OnlineButton
-          title={g.privateShort}
-          size={g.tableOf(seatsPrivate)}
-          accessibilityLabel={`${lang.s.ui.privateTable}: ${row.name}, ${g.tableOf(seatsPrivate)}`}
-          onPress={() => onOnline(row.game, { kind: 'create', seats: seatsPrivate })}
-        />
-      </View>
+      {online ? (
+        <View style={styles.onlineRow}>
+          <OnlineButton
+            title={g.quickPlay}
+            size={g.tableOf(row.quick)}
+            accessibilityLabel={`${g.quickPlaySeats(row.quick)}: ${row.name}`}
+            testID={`quick-${row.game}`}
+            onPress={() => onOnline(row.game, { kind: 'quick' })}
+          />
+          <OnlineButton
+            title={g.privateShort}
+            size={g.tableOf(seatsPrivate)}
+            accessibilityLabel={`${lang.s.ui.privateTable}: ${row.name}, ${g.tableOf(seatsPrivate)}`}
+            testID={`private-${row.game}`}
+            onPress={() => onOnline(row.game, { kind: 'create', seats: seatsPrivate })}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -119,13 +141,14 @@ function GameRow({ row, lang, onPlay, onOnline, onRules }: { row: Row; lang: Lan
  * lines of their own fit each part whole. Button's plain tone and feel, from
  * the same tokens.
  */
-function OnlineButton({ title, size, accessibilityLabel, onPress }: { title: string; size: string; accessibilityLabel: string; onPress: () => void }) {
+function OnlineButton({ title, size, accessibilityLabel, testID, onPress }: { title: string; size: string; accessibilityLabel: string; testID: string; onPress: () => void }) {
   return (
     <PressScale
       onPress={onPress}
       pressSound="press"
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      testID={testID}
       style={styles.onlineBtn}
     >
       <Text style={styles.onlineTitle}>{title}</Text>
@@ -158,11 +181,13 @@ function JoinOther({ lang, names, onOnline }: { lang: Lang; names: readonly stri
           autoCorrect={false}
           style={styles.input}
           accessibilityLabel={`${lang.s.ui.joinByCode}: ${g.joinOther}`}
+          testID="other-code"
         />
         <Button
           label={lang.s.ui.enter}
           tone={code.trim() ? 'strong' : 'plain'}
           accessibilityLabel={`${lang.s.ui.enter}: ${g.joinOther}`}
+          testID="other-join"
           style={styles.noShrink}
           onPress={join}
         />
@@ -202,11 +227,17 @@ export function MoreGames({
     { game: 'blackjack', name: lang.blackjack.name, line: lang.blackjack.tagline, art: ace('K', 'hearts'), seats: range(1, 5), initial: 3, quick: 4 },
     { game: 'baccarat', name: lang.baccarat.name, line: lang.baccarat.tagline, art: ace('Q', 'diamonds'), seats: range(1, 7), initial: 4, quick: 5 },
   ];
+  // Online only what the server says it has open (/health `games`): a game it
+  // closed, or a server from before these games, would only refuse the join.
+  // Against the bots every game is always there.
+  const listed = useRemoteConfig().games;
+  const open = (game: OtherGame) => listed.includes(game);
+  const codeFor = [osmice, ...casino].filter((r) => open(r.game)).map((r) => r.name);
   return (
     <>
-      <JoinOther lang={lang} names={[osmice, ...casino].map((r) => r.name)} onOnline={onOnline} />
+      {codeFor.length > 0 ? <JoinOther lang={lang} names={codeFor} onOnline={onOnline} /> : null}
       <Panel label={lang.games.moreGames}>
-        <GameRow row={osmice} lang={lang} onPlay={onPlay} onOnline={onOnline} onRules={onRules} />
+        <GameRow row={osmice} lang={lang} online={open('osmice')} onPlay={onPlay} onOnline={onOnline} onRules={onRules} />
       </Panel>
       <Panel label={lang.casino.heading}>
         <View style={styles.casinoHead}>
@@ -216,7 +247,7 @@ export function MoreGames({
         <Text style={styles.note}>{lang.casino.playMoney}</Text>
         {casino.map((row, i) => (
           <View key={row.game} style={i > 0 ? styles.divider : undefined}>
-            <GameRow row={row} lang={lang} onPlay={onPlay} onOnline={onOnline} onRules={onRules} />
+            <GameRow row={row} lang={lang} online={open(row.game)} onPlay={onPlay} onOnline={onOnline} onRules={onRules} />
           </View>
         ))}
       </Panel>

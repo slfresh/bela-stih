@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useKeepAwake } from 'expo-keep-awake';
 import { Lang } from '@belot/i18n';
 import type { AnyGame, ViewOf } from '@belot/game-core';
 import { OSMICE } from '@belot/games-osmice';
@@ -8,9 +9,13 @@ import { BACCARAT } from '@belot/games-baccarat';
 import { BLACKJACK } from '@belot/games-blackjack';
 import { HOLDEM } from '@belot/games-holdem';
 import { chipBalance, isoDay, refillChips } from '@belot/progression';
-import { useNetSession, type NetHow, type NetSession, type NetTrouble } from './useNetSession';
+import { useNetSession, type NetHow, type NetPlayer, type NetSession, type NetTrouble } from './useNetSession';
+import { playerKey, shownName, strangersAt } from './players';
+import { PlayerSheet } from './PlayerSheet';
+import { InviteCode } from './InviteCode';
 import { OnlineBanner, OnlineOverlay } from './OnlineOverlay';
 import { TableBannerProvider } from './TableBanner';
+import { STORE_URL } from '../net/OnlineGame';
 import { retryHelps } from '../net/trouble';
 import { useMotionPolicy } from '../anim/useMotionPolicy';
 import type { LocalSession } from './useLocalSession';
@@ -23,12 +28,12 @@ import { HoldemTable } from './casino/HoldemGame';
 import type { Person } from './casino/people';
 import type { OtherGame } from '../home/MoreGames';
 import { AVATAR_IDS } from '../avatarIds';
-import { seatName } from '../net/seatName';
-import type { Seat } from '@belot/engine';
 import { Avatar } from '../avatars';
 import { Button } from '../ui/Button';
 import { Panel } from '../ui/Panel';
-import { Robot } from '../ui/icons';
+import { PressScale } from '../ui/PressScale';
+import { clearBackGuard, setBackGuard } from '../ui/backGuard';
+import { Flag, Robot } from '../ui/icons';
 import { room as roomStyle } from '../cosmetics';
 import { loadProfile, saveProfile, type Settings } from '../storage';
 import { ink, num, radius, space, stroke, surface, type } from '../theme';
@@ -73,7 +78,25 @@ function canSit(game: OtherGame): boolean {
   return chipBalance(p) >= CASINO_STACK[game];
 }
 
-export function OnlineTable({ game, how, settings, onExit }: { game: OtherGame | null; how: NetHow; settings: Settings; onExit: () => void }) {
+export function OnlineTable({
+  game,
+  how,
+  settings,
+  onBelaCode,
+  onExit,
+}: {
+  game: OtherGame | null;
+  how: NetHow;
+  settings: Settings;
+  /** The code opens a Bela table: hand it to Bela's client. Absent once it has been handed over. */
+  onBelaCode?: (code: string) => void;
+  onExit: () => void;
+}) {
+  // As at Bela's online table: a phone that dims its screen while others play
+  // locks, drops the line and gives the seat to a bot. Not on the web, where
+  // the lock needs a gesture (net/OnlineGame.tsx); the platform never changes
+  // at runtime, so the hook order is stable.
+  if (Platform.OS !== 'web') useKeepAwake(); // eslint-disable-line react-hooks/rules-of-hooks
   const lang = useMemo(() => new Lang(settings.locale), [settings.locale]);
   // A table joined by code learns its game from the room, and asks in Connected.
   const [affordable, setAffordable] = useState(() => game === null || canSit(game));
@@ -84,6 +107,13 @@ export function OnlineTable({ game, how, settings, onExit }: { game: OtherGame |
   // code, and left the friends waiting at the old one with a bot in the
   // host's chair; it now walks back in by the code, as a friend would.
   const [rejoin, setRejoin] = useState<string | null>(null);
+  // Players hidden on this device (players.ts). Kept here, over a Retry: walking
+  // back into the same table must not bring a hidden name back.
+  const [hidden, setHidden] = useState<readonly string[]>([]);
+  const hide = useCallback((p: NetPlayer, on: boolean) => {
+    const key = playerKey(p);
+    setHidden((cur) => (on ? [...cur.filter((k) => k !== key), key] : cur.filter((k) => k !== key)));
+  }, []);
   const retry = useCallback(
     (code: string | null) => {
       setAffordable(game === null || canSit(game));
@@ -94,7 +124,21 @@ export function OnlineTable({ game, how, settings, onExit }: { game: OtherGame |
   );
   if (!affordable) return <Broke lang={lang} onExit={onExit} />;
   const way: NetHow = rejoin !== null ? { kind: 'join', code: rejoin } : how;
-  return <Connected key={attempt} game={game} how={way} rejoining={rejoin !== null} settings={settings} lang={lang} onExit={onExit} onRetry={retry} />;
+  return (
+    <Connected
+      key={attempt}
+      game={game}
+      how={way}
+      rejoining={rejoin !== null}
+      settings={settings}
+      lang={lang}
+      hidden={hidden}
+      onHide={hide}
+      onBelaCode={onBelaCode}
+      onExit={onExit}
+      onRetry={retry}
+    />
+  );
 }
 
 function Broke({ lang, onExit }: { lang: Lang; onExit: () => void }) {
@@ -103,7 +147,7 @@ function Broke({ lang, onExit }: { lang: Lang; onExit: () => void }) {
       <Panel label={lang.games.online}>
         <Text style={styles.body}>{lang.casino.broke}</Text>
         <Text style={[styles.label, num]}>{lang.casino.balance(chipBalance(loadProfile()))}</Text>
-        <Button label={lang.games.back} onPress={onExit} />
+        <Button label={lang.games.back} testID="back" onPress={onExit} />
       </Panel>
     </Frame>
   );
@@ -112,13 +156,18 @@ function Broke({ lang, onExit }: { lang: Lang; onExit: () => void }) {
 function Frame({ children }: { children: React.ReactNode }) {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: roomStyle().page }]}>
-      <View style={styles.centre}>{children}</View>
+      {/* Scrolls when it must: nine chairs and the invitation are taller than a phone on its side. */}
+      <ScrollView contentContainerStyle={styles.centre}>{children}</ScrollView>
     </SafeAreaView>
   );
 }
 
-/** Why there is no table, in the player's words (the same as Bela's lobby says them). */
-function troubleText(lang: Lang, t: NetTrouble | null, rejoining: boolean): string {
+/**
+ * Why there is no table, in the player's words (the same as Bela's lobby says
+ * them). No default: a reason added to Trouble without words of its own here
+ * is a compile error, not "check your internet".
+ */
+function troubleText(lang: Lang, t: NetTrouble, rejoining: boolean): string {
   const ui = lang.s.ui;
   // Going back to my own table, "no such table" and "already playing" both
   // mean the same thing: my seat is not there to go back to.
@@ -132,6 +181,14 @@ function troubleText(lang: Lang, t: NetTrouble | null, rejoining: boolean): stri
       return ui.troubleSameNetwork;
     case 'appTooOld':
       return ui.troubleAppTooOld;
+    case 'blocked':
+      return ui.troubleBlocked;
+    case 'banned':
+      return ui.troubleBanned;
+    case 'maintenance':
+      return ui.troubleMaintenance;
+    case 'offline':
+      return ui.troubleOffline;
     case 'server':
       return ui.troubleServer;
     // Quick play, where Try again opens a fresh table (a table of friends
@@ -139,8 +196,6 @@ function troubleText(lang: Lang, t: NetTrouble | null, rejoining: boolean): stri
     case 'dropped':
     case 'gone':
       return ui.troubleDropped;
-    default:
-      return ui.troubleOffline;
   }
 }
 
@@ -150,6 +205,9 @@ function Connected({
   rejoining,
   settings,
   lang,
+  hidden,
+  onHide,
+  onBelaCode,
   onExit,
   onRetry,
 }: {
@@ -159,6 +217,10 @@ function Connected({
   rejoining: boolean;
   settings: Settings;
   lang: Lang;
+  /** Who is hidden on this device (playerKey), and hiding or showing somebody. */
+  hidden: readonly string[];
+  onHide: (p: NetPlayer, on: boolean) => void;
+  onBelaCode?: (code: string) => void;
   onExit: () => void;
   /** Try again: with a code, back into that table; without, the way this screen first came in. */
   onRetry: (code: string | null) => void;
@@ -179,10 +241,19 @@ function Connected({
   // (a friend's Bela table) is turned away rather than seated.
   const net = useNetSession<AnyGame>(ROOMS[asked ?? 'osmice'], how, me, asked === null ? ONLINE_GAMES : [asked], gate.deliver);
   const game = (asked ?? (net.game as OtherGame | null)) as OtherGame | null;
+  // A new function each render, and the tables' back guards follow it (see below).
   const leave = () => {
     net.leave();
     onExit();
   };
+
+  // Typed into the box for these games, or handed here: a code for a Bela
+  // table goes to Bela's client. Before the paint, so "no such table" never
+  // flashes on the way. Never for a Retry: that code was this table's own.
+  useLayoutEffect(() => {
+    if (net.wrongGame && asked === null && how.kind === 'join' && !rejoining) onBelaCode?.(how.code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal
+  }, [net.wrongGame]);
 
   // Joined by code, the balance is asked once the room says which game it
   // plays — once, like OnlineTable's: never again after the buy-in.
@@ -207,27 +278,61 @@ function Connected({
     else gate.close();
   });
 
+  // Hide, block or report: about one player, or first asking which.
+  const strangers = strangersAt(net.players, net.mySeat);
+  const [sheet, setSheet] = useState<{ who: NetPlayer | null } | null>(null);
+  const sheetOpen = sheet !== null && net.status !== 'failed' && !cannotSit;
+  // Back (the browser's; on Android the sheet is a window of its own) closes
+  // the sheet first. After every commit, because there is one slot and the
+  // table under the sheet takes it again whenever its own guard changes; it
+  // takes it back as the sheet closes, on the fresh `leave` that render hands it.
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const guard = () => {
+      setSheet(null);
+      return true;
+    };
+    setBackGuard(guard);
+    return () => clearBackGuard(guard);
+  });
+  const playerSheet = sheetOpen ? (
+    <PlayerSheet
+      lang={lang}
+      players={strangers}
+      who={sheet.who}
+      hidden={hidden}
+      code={net.code ?? ''}
+      ground={roomStyle().page}
+      reduced={reduced}
+      onPick={(who) => setSheet({ who })}
+      onHide={onHide}
+      onClose={() => setSheet(null)}
+    />
+  ) : null;
+
   // The people at the table, as the room names them; empty and bot seats wear a house character.
   const people: Person[] = useMemo(() => {
     const house = AVATAR_IDS.filter((a) => a !== profile.selectedAvatar);
     return Array.from({ length: net.seatCount }, (_, seat) => {
       const p = net.players[seat];
       const avatar = p?.avatar || house[seat % house.length]!;
-      // Me as I call myself; a bot as a house character; anyone else as the room names them, in my language.
+      // Me as I call myself; a bot as a house character; anyone else as the
+      // room names them, in my language, or by their seat if I hid them. Every
+      // name the table, the strip and the hold panel say comes from here.
       const name =
         seat === net.mySeat
           ? settings.nickname.trim() || g.you
           : !p || p.bot
             ? ui.cosmeticName(house[seat % house.length]!)
-            : seatName(lang, { seat: seat as Seat, name: p.name });
+            : shownName(lang, p, hidden);
       return { name, avatar };
     });
-  }, [net.players, net.seatCount, net.mySeat, profile.selectedAvatar, ui, settings.nickname, g.you, lang]);
+  }, [net.players, net.seatCount, net.mySeat, profile.selectedAvatar, ui, settings.nickname, g.you, lang, hidden]);
 
   if (net.status === 'failed') {
     // Trying again helps when the fault was the line or the server, or when
     // the seat was lost to a drop; a wrong code or a full table stays so.
-    const t = net.trouble;
+    const t = net.trouble ?? 'server';
     const canRetry = t === 'dropped' || t === 'gone' || retryHelps(t);
     // Dropped from a table of friends (one I opened, or joined by its code),
     // Retry goes back to that table by its code: a new one would strand the
@@ -252,8 +357,9 @@ function Connected({
           <Text style={styles.body} accessibilityRole="alert">
             {body}
           </Text>
-          {canRetry && !seatGone ? <Button label={retryLabel} tone="strong" onPress={() => onRetry(backTo)} /> : null}
-          <Button label={g.back} onPress={onExit} />
+          {canRetry && !seatGone ? <Button label={retryLabel} testID="retry" tone="strong" onPress={() => onRetry(backTo)} /> : null}
+          {t === 'appTooOld' ? <Button label={ui.updateApp} testID="update-app" tone="strong" onPress={() => void Linking.openURL(STORE_URL).catch(() => {})} /> : null}
+          <Button label={g.back} testID="back" onPress={onExit} />
         </Panel>
       </Frame>
     );
@@ -286,41 +392,87 @@ function Connected({
             )
           ) : (
             <>
-              <Text style={styles.label}>{g.codeIs}</Text>
-              <Text style={[styles.code, num]} accessibilityLabel={`${g.codeIs}: ${net.code ?? ''}`}>
-                {net.code}
-              </Text>
-              <Text style={styles.hint}>{ui.shareCode}</Text>
+              {net.code !== null && game !== null ? <InviteCode lang={lang} code={net.code} game={gameName(lang, game)} /> : null}
               <Text style={[styles.body, num]}>{g.seated(taken, net.seatCount)}</Text>
               <View style={styles.chairs}>
                 {Array.from({ length: net.seatCount }, (_, seat) => {
                   const p = net.players[seat];
                   const here = p && p.connected && !p.bot;
-                  return (
-                    <View key={seat} style={[styles.chair, here && styles.chairTaken]}>
-                      {here ? <Avatar id={p.avatar || AVATAR_IDS[0]!} size={30} /> : <Robot size={18} colour={ink.lo} />}
+                  if (!here) {
+                    return (
+                      <View key={seat} style={styles.chair}>
+                        <Robot size={18} colour={ink.lo} />
+                        <Text style={styles.chairName} />
+                      </View>
+                    );
+                  }
+                  // The server's own `Igrač N` said in my language, as on the table.
+                  const name = seat === net.mySeat ? settings.nickname.trim() || g.you : shownName(lang, p, hidden);
+                  const face = (
+                    <>
+                      <Avatar id={p.avatar || AVATAR_IDS[0]!} size={30} />
                       <Text style={styles.chairName} numberOfLines={1}>
-                        {/* The server's own `Igrač N` said in my language, as on the table. */}
-                        {here ? seatName(lang, { seat: seat as Seat, name: p.name }) : ''}
+                        {name}
                       </Text>
+                    </>
+                  );
+                  // Somebody else's chair opens hide, block and report; the flag says it can be pressed.
+                  return seat === net.mySeat ? (
+                    <View key={seat} style={[styles.chair, styles.chairTaken]}>
+                      {face}
                     </View>
+                  ) : (
+                    <PressScale
+                      key={seat}
+                      onPress={() => setSheet({ who: p })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${name}. ${ui.reportOpenLabel}`}
+                      testID={`chair-${seat}`}
+                      style={[styles.chair, styles.chairTaken]}
+                    >
+                      {face}
+                      <Flag size={11} colour={ink.mid} />
+                    </PressScale>
                   );
                 })}
               </View>
-              {net.reconnecting ? reconnectingLine : net.isHost ? <Button label={ui.startWithBots} tone="strong" onPress={net.start} /> : null}
+              {net.reconnecting ? reconnectingLine : net.isHost ? <Button label={ui.startWithBots} testID="start-bots" tone="strong" onPress={net.start} /> : null}
             </>
           )}
-          <Button label={g.back} onPress={leave} />
+          <Button label={g.back} testID="back" onPress={leave} />
         </Panel>
+        {playerSheet}
       </Frame>
     );
   }
 
-  // Over whichever table is drawn: a table standing still, reconnecting.
+  // Over whichever table is drawn: a table standing still, reconnecting. Under
+  // it the table steps out for a screen reader, as under its own sheets.
+  const held = net.reconnecting || net.hold !== null;
   const nameOf = (seat: number) => people[seat]?.name ?? '';
   const overlay = <OnlineOverlay net={net} lang={lang} nameOf={nameOf} onLeave={leave} ground={roomStyle().page} reduced={reduced} />;
-  // In the strip under the table's header: my clock, the next round, the rematch votes.
-  const banner = <OnlineBanner net={net} lang={lang} nameOf={nameOf} />;
+  // In the strip under the table's header: my clock, the next round, the
+  // rematch votes, and at its end the way to hide, block or report somebody
+  // (the tables draw names, not buttons).
+  const banner = (
+    <View style={styles.strip}>
+      <View style={styles.stripLine}>
+        <OnlineBanner net={net} lang={lang} nameOf={nameOf} />
+      </View>
+      {strangers.length > 0 ? (
+        <PressScale
+          onPress={() => setSheet({ who: strangers.length === 1 ? strangers[0]! : null })}
+          accessibilityRole="button"
+          accessibilityLabel={lang.online.aboutPlayers}
+          testID="players"
+          hitSlop={8}
+          style={styles.flag}
+        >
+          <Flag size={14} colour={ink.mid} />
+        </PressScale>
+      ) : null}
+    </View>
+  );
 
   /** The table's source: the room, with the table's event handler plugged into the gate. */
   function sourceFor<D extends AnyGame>(): SessionSource<D> {
@@ -337,32 +489,42 @@ function Connected({
   if (game === 'osmice') {
     return (
       <View style={styles.fill}>
-        <TableBannerProvider value={banner}>
-          <OsmiceTable settings={settings} players={seats} me={mySeat} people={people} source={sourceFor<typeof OSMICE>()} onExit={leave} />
-        </TableBannerProvider>
+        <View collapsable={false} style={styles.fill} aria-hidden={held}>
+          <TableBannerProvider value={banner}>
+            <OsmiceTable settings={settings} players={seats} me={mySeat} people={people} source={sourceFor<typeof OSMICE>()} onExit={leave} />
+          </TableBannerProvider>
+        </View>
         {overlay}
+        {playerSheet}
       </View>
     );
   }
-  const title = game === 'holdem' ? lang.holdem.name : game === 'blackjack' ? lang.blackjack.name : lang.baccarat.name;
+  const title = gameName(lang, game);
   return (
     <View style={styles.fill}>
-      <TableBannerProvider value={banner}>
-        <CasinoScreen settings={settings} tableStack={CASINO_STACK[game]} minimum={CASINO_STACK[game]} title={title} onExit={leave} online>
-          {(p) =>
-            game === 'holdem' ? (
-              <HoldemTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof HOLDEM>()} />
-            ) : game === 'blackjack' ? (
-              <BlackjackTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BLACKJACK>()} />
-            ) : (
-              <BaccaratTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BACCARAT>()} />
-            )
-          }
-        </CasinoScreen>
-      </TableBannerProvider>
+      <View collapsable={false} style={styles.fill} aria-hidden={held}>
+        <TableBannerProvider value={banner}>
+          <CasinoScreen settings={settings} tableStack={CASINO_STACK[game]} minimum={CASINO_STACK[game]} title={title} onExit={leave} online>
+            {(p) =>
+              game === 'holdem' ? (
+                <HoldemTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof HOLDEM>()} />
+              ) : game === 'blackjack' ? (
+                <BlackjackTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BLACKJACK>()} />
+              ) : (
+                <BaccaratTable {...p} players={seats} me={mySeat} people={people} source={sourceFor<typeof BACCARAT>()} />
+              )
+            }
+          </CasinoScreen>
+        </TableBannerProvider>
+      </View>
       {overlay}
+      {playerSheet}
     </View>
   );
+}
+
+function gameName(lang: Lang, game: OtherGame): string {
+  return lang[game].name;
 }
 
 /** Still in the lobby (or on the way to it): no table until the room has dealt one, with my seat in it. */
@@ -378,7 +540,7 @@ function asLocal<D extends AnyGame>(net: NetSession<D>): LocalSession<D> {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   fill: { flex: 1 },
-  centre: { flex: 1, justifyContent: 'center', padding: space.lg },
+  centre: { flexGrow: 1, justifyContent: 'center', padding: space.lg },
   connecting: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -392,18 +554,6 @@ const styles = StyleSheet.create({
     marginVertical: space.sm,
   },
   label: { ...type.sub, color: ink.mid, textAlign: 'center' },
-  code: {
-    ...type.display,
-    color: ink.hi,
-    textAlign: 'center',
-    letterSpacing: 4,
-  },
-  hint: {
-    ...type.caption,
-    color: ink.lo,
-    textAlign: 'center',
-    marginBottom: space.sm,
-  },
   chairs: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -423,4 +573,7 @@ const styles = StyleSheet.create({
   },
   chairTaken: { backgroundColor: surface.panel, borderColor: stroke.edge },
   chairName: { ...type.caption, color: ink.hi },
+  strip: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  stripLine: { flex: 1, minWidth: 0, alignItems: 'center' },
+  flag: { padding: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: stroke.hair, backgroundColor: surface.chip },
 });

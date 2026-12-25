@@ -72,6 +72,10 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
   // spacing; a phone, upright or on its side, is kept tight enough that the
   // road shows whole above the footer.
   const roomy = height >= 900;
+  // A small phone, either way up: at the usual sizes the spots ran under the
+  // footer upright, and up over the header on its side. Everything a step
+  // down, so the spots and the chips are both whole without a scroll.
+  const short = height < 700;
   const [chip, setChip] = useState(25);
 
   // What the person has on the table this coup, from their own events: the
@@ -141,7 +145,7 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
       if (betTotal(bets) > 0) {
         played.current = true;
         const net = view.lastNet?.[me] ?? 0;
-        // A round of baccarat for the stats and the XP, like a deal of Bela: won when it paid more than it took.
+        // A round of baccarat for the statistics (a casino game earns nothing else): won when it paid more than it took.
         saveProfile(applyRoundOutcome(loadProfile(), 'baccarat', net > 0).profile);
       }
     }
@@ -214,7 +218,8 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
   // than the window): three cards to a side, inside its padding.
   const [coupW, setCoupW] = useState(0);
   const fit = (coupW - space.md) / 2 - 2 * space.sm - 2 * 4;
-  const cardW = Math.round(Math.max(44, Math.min(72, fit / 3, landscape ? height / 8 : 72)));
+  const least = short ? 40 : 44;
+  const cardW = Math.round(Math.max(least, Math.min(short ? least : 72, fit / 3, landscape ? height / 8 : 72)));
 
   // The cards of one side dealt so far: the order says which side each card went to.
   const dealtTo = (side: 'player' | 'banker'): number => (coup ? coup.order.slice(0, Math.min(shown, dealCount)).filter((x) => x === side).length : 0);
@@ -249,13 +254,13 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
       {others.map((seat) => (
         <View key={seat} style={[styles.seat, compact && styles.seatCompact, v.ready[seat] && styles.seatReady]}>
           <Avatar id={people[seat]!.avatar} size={compact ? 22 : 28} />
-          <Text style={styles.seatName} numberOfLines={1}>
+          <Text style={styles.seatName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {people[seat]!.name}
           </Text>
-          <Text style={[styles.seatStack, num]}>{table.out[seat] ? c.out : table.stacks[seat]}</Text>
+          <Text style={[styles.seatStack, num]} maxFontSizeMultiplier={1.3}>{table.out[seat] ? c.out : table.stacks[seat]}</Text>
           {/* The pile's room is kept when it is empty, so the table does not jump as bets come and go. */}
-          <View style={styles.seatPile}>
-            <ChipPile amount={betTotal(table.bets[seat]!)} size={16} />
+          <View style={[styles.seatPile, short && styles.seatPileShort]}>
+            <ChipPile amount={betTotal(table.bets[seat]!)} size={short ? 12 : 16} />
           </View>
         </View>
       ))}
@@ -274,17 +279,17 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
           <View key={side} style={[styles.side, won && styles.sideWon]}>
             <View style={styles.sideHead}>
               <View style={[styles.sideMark, side === 'player' ? styles.beadP : styles.beadB]} />
-              <Text style={styles.sideTitle}>
+              <Text style={styles.sideTitle} maxFontSizeMultiplier={1.3}>
                 {label[side]}
                 {sideTotal !== null ? `  ${sideTotal}` : ''}
               </Text>
             </View>
             <View style={[styles.cards, { minHeight: cardW * 1.5 }]}>
               {cards.map((card) => (
-                <Card52View key={card.id} card={card} width={cardW} />
+                <Card52View key={card.id} card={card} width={cardW} lang={lang} />
               ))}
               {Array.from({ length: backs }, (_, i) => (
-                <Card52View key={`back${i}`} card={null} width={cardW} />
+                <Card52View key={`back${i}`} card={null} width={cardW} lang={lang} />
               ))}
             </View>
           </View>
@@ -312,9 +317,9 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
   const legendItems = (['player', 'banker', 'tie'] as const).map((o) => (
     <View key={o} style={styles.legendItem}>
       <View style={bead(o)}>
-        <Text style={styles.beadText}>{t.bead[o]}</Text>
+        <Text style={styles.beadText} maxFontSizeMultiplier={1}>{t.bead[o]}</Text>
       </View>
-      <Text style={styles.legendText} numberOfLines={1}>
+      <Text style={styles.legendText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
         {label[o]}
       </Text>
     </View>
@@ -326,7 +331,7 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
         <View key={x} style={styles.roadCol}>
           {col.map((o, y) => (
             <View key={y} style={bead(o)}>
-              <Text style={styles.beadText}>{t.bead[o]}</Text>
+              <Text style={styles.beadText} maxFontSizeMultiplier={1}>{t.bead[o]}</Text>
             </View>
           ))}
         </View>
@@ -336,14 +341,14 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
   const road = roomy ? (
     <View style={styles.roadBox} accessible accessibilityLabel={t.roadSummary(counts.player, counts.banker, counts.tie)}>
       <View style={styles.legend}>
-        <Text style={styles.legendTitle}>{t.road}</Text>
+        <Text style={styles.legendTitle} maxFontSizeMultiplier={1.3}>{t.road}</Text>
         {legendItems}
       </View>
       {beads}
     </View>
   ) : (
     <View style={styles.roadLine} accessible accessibilityLabel={t.roadSummary(counts.player, counts.banker, counts.tie)}>
-      <Text style={[styles.legendTitle, styles.roadTitle]}>{t.road}</Text>
+      <Text style={[styles.legendTitle, styles.roadTitle]} maxFontSizeMultiplier={1.3}>{t.road}</Text>
       <View style={styles.legendColumn}>{legendItems}</View>
       {beads}
     </View>
@@ -370,14 +375,22 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
               accessibilityRole="button"
               accessibilityLabel={`${label[spot]}, ${pays}${onSpot > 0 ? `, ${c.bet} ${onSpot}` : ''}${atLimit ? `, ${c.limit(v.maxBet)}` : ''}`}
               accessibilityState={{ disabled: !ok }}
-              style={[styles.spot, landscape && styles.spotLand, spot === 'player' ? styles.spotP : spot === 'banker' ? styles.spotB : styles.spotTie, paid && styles.spotPaid]}
+              testID={`spot-${spot}`}
+              style={[styles.spot, landscape && styles.spotLand, short && styles.spotShort, spot === 'player' ? styles.spotP : spot === 'banker' ? styles.spotB : styles.spotTie, paid && styles.spotPaid]}
             >
-              <Text style={styles.spotName}>{label[spot]}</Text>
-              <Text style={styles.spotPays}>{atLimit ? c.limit(v.maxBet) : pays}</Text>
-              <View style={styles.spotPile}>
-                <ChipPile amount={onSpot} size={26} />
+              <Text style={styles.spotName} maxFontSizeMultiplier={1.3}>{label[spot]}</Text>
+              <Text style={styles.spotPays} maxFontSizeMultiplier={1.3}>{atLimit ? c.limit(v.maxBet) : pays}</Text>
+              <View style={[styles.spotPile, short && styles.spotPileShort]}>
+                <ChipPile amount={onSpot} size={short ? 18 : 26} />
               </View>
-              {betting && all > mine[spot] ? <Text style={[styles.spotAll, num]}>{all}</Text> : null}
+              {betting && all > mine[spot] ? (
+                <Text style={[styles.spotAll, num]} maxFontSizeMultiplier={1.3}>
+                  {all}
+                </Text>
+              ) : short ? (
+                // Its room is kept, so the spots do not change height as the bets come and go.
+                <View style={styles.spotAllRoom} />
+              ) : null}
             </PressScale>
           </View>
         );
@@ -386,33 +399,33 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
   );
 
   const footer = (
-    <View style={styles.footer}>
+    <View style={[styles.footer, short && styles.footerShort]}>
       <View style={styles.me}>
-        <Avatar id={people[me]!.avatar} size={28} />
-        <Text style={styles.meName} numberOfLines={1}>
+        <Avatar id={people[me]!.avatar} size={short ? 22 : 28} />
+        <Text style={styles.meName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {people[me]!.name}
         </Text>
-        <Text style={[styles.meStack, num]}>{table.out[me] ? c.out : c.balance(table.stacks[me]!)}</Text>
+        <Text style={[styles.meStack, num]} maxFontSizeMultiplier={1.3}>{table.out[me] ? c.out : c.balance(table.stacks[me]!)}</Text>
       </View>
       {/* One height for betting and the result alike. */}
-      <View style={styles.controls}>
+      <View style={[styles.controls, short && styles.controlsShort]}>
         {betting ? (
           <>
             <ChipRow chips={v.chips} canAdd={(x) => x <= myStack} onAdd={setChip} selected={chip} label={c.chip} />
-            <Text style={[styles.chipNote, num]}>{allDown ? c.allDown : c.chipAndBet(chip, placed)}</Text>
+            <Text style={[styles.chipNote, num]} maxFontSizeMultiplier={1.3}>{allDown ? c.allDown : c.chipAndBet(chip, placed)}</Text>
             <View style={styles.buttons}>
-              <Button label={c.clear} onPress={() => game.submit({ type: 'CLEAR', seat: me })} disabled={placed === 0} />
+              <Button maxFontSizeMultiplier={1.3} label={c.clear} testID="clear" onPress={() => game.submit({ type: 'CLEAR', seat: me })} disabled={placed === 0} />
               {/* Nothing down is a coup sat out: the same "no more bets", said plainly. */}
-              <Button label={placed === 0 ? c.noBet : c.deal} tone="strong" onPress={() => game.submit({ type: 'READY', seat: me })} />
+              <Button maxFontSizeMultiplier={1.3} label={placed === 0 ? c.noBet : c.deal} testID="deal" tone="strong" onPress={() => game.submit({ type: 'READY', seat: me })} />
             </View>
           </>
         ) : game.roundOver && !game.matchOver && !out && resolved ? (
           <View style={styles.buttons}>
-            {stake > 0 ? <Text style={netStyle}>{netText}</Text> : null}
-            <Button label={lang.osmice.nextRound} tone="strong" onPress={game.nextRound} />
+            {stake > 0 ? <Text style={netStyle} maxFontSizeMultiplier={1.3}>{netText}</Text> : null}
+            <Button maxFontSizeMultiplier={1.3} label={lang.osmice.nextRound} testID="next-round" tone="strong" onPress={game.nextRound} />
           </View>
         ) : resolved && stake > 0 ? (
-          <Text style={netStyle}>{netText}</Text>
+          <Text style={netStyle} maxFontSizeMultiplier={1.3}>{netText}</Text>
         ) : null}
       </View>
     </View>
@@ -426,11 +439,14 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
           <ScrollView style={styles.fill} contentContainerStyle={[styles.scroll, !roomy && styles.scrollTight]}>
             {seatsStrip}
             {coupPanels}
-            <Text style={styles.line}>{resultLine}</Text>
+            <Text style={styles.line} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3}>{resultLine}</Text>
             {road}
           </ScrollView>
           <View style={styles.landRight}>
-            {spotRow}
+            {/* Scrolls rather than grows: whatever the font size, the spots never climb over the header. */}
+            <ScrollView style={styles.fill} contentContainerStyle={styles.landSpots}>
+              {spotRow}
+            </ScrollView>
             {footer}
           </View>
         </View>
@@ -439,7 +455,7 @@ export function BaccaratTable({ stack, report, finish, lang, settings, leave, pl
           <ScrollView style={styles.fill} contentContainerStyle={[styles.scroll, !roomy && styles.scrollTight]}>
             {seatsStrip}
             {coupPanels}
-            <Text style={styles.line}>{resultLine}</Text>
+            <Text style={styles.line} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3}>{resultLine}</Text>
             {spotRow}
             {road}
           </ScrollView>
@@ -457,7 +473,8 @@ const styles = StyleSheet.create({
   // A phone's height is the table's scarcest room: every row of it closer together.
   scrollTight: { paddingVertical: space.sm, gap: space.sm },
   land: { flex: 1, flexDirection: 'row' },
-  landRight: { width: '44%', justifyContent: 'flex-end', paddingTop: space.sm, gap: space.sm },
+  landRight: { width: '44%', paddingTop: space.xs, gap: space.xs },
+  landSpots: { flexGrow: 1, justifyContent: 'flex-end', paddingRight: space.md },
   // A horizontal scroller grows by default: on a tall screen it took the whole column.
   strip: { flexGrow: 0 },
   seats: { flexGrow: 1, flexDirection: 'row', gap: space.sm, justifyContent: 'center' },
@@ -467,6 +484,7 @@ const styles = StyleSheet.create({
   seatName: { ...type.caption, color: ink.hi },
   seatStack: { ...type.caption, color: ink.mid },
   seatPile: { height: 34, justifyContent: 'center' },
+  seatPileShort: { height: 28 },
   coup: { flexDirection: 'row', gap: space.md },
   side: { flex: 1, alignItems: 'center', padding: space.sm, borderRadius: radius.md, backgroundColor: surface.panel, borderWidth: 1, borderColor: stroke.hair, gap: space.xs },
   sideWon: { borderColor: signal.turn },
@@ -488,13 +506,18 @@ const styles = StyleSheet.create({
   spotLost: { opacity: 0.55 },
   spotName: { ...type.h3, color: ink.hi },
   spotPays: { ...type.caption, color: ink.mid, textAlign: 'center' },
+  spotShort: { minHeight: 0, paddingVertical: space.xs, gap: 2 },
   spotPile: { height: 46, justifyContent: 'center' },
+  spotPileShort: { height: 34 },
   spotAll: { ...type.caption, color: ink.lo },
+  spotAllRoom: { height: type.caption.lineHeight },
   footer: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.md, gap: space.sm, borderTopWidth: 1, borderTopColor: stroke.hair, backgroundColor: surface.sunk },
+  footerShort: { paddingTop: space.xs, paddingBottom: space.sm, gap: space.xs },
   me: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   meName: { ...type.sub, color: ink.hi, flex: 1 },
   meStack: { ...type.sub, color: ink.hi },
   controls: { minHeight: 140, justifyContent: 'center', gap: space.sm },
+  controlsShort: { minHeight: 126, gap: space.xs },
   chipNote: { ...type.caption, color: ink.mid, textAlign: 'center' },
   buttons: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: space.md },
   net: { ...type.h3, color: ink.hi, textAlign: 'center' },

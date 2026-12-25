@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useKeepAwake } from 'expo-keep-awake';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { Lang } from '@belot/i18n';
 import { OSMICE, isWild, type Colour, type OCard, type OsmiceAction, type OsmiceEvent } from '@belot/games-osmice';
 import type { BotLevel } from '@belot/game-core';
-import { applyGameMatchOutcome, applyRoundOutcome, type Award } from '@belot/progression';
+import { applyGameMatchOutcome, applyRoundOutcome, isoDay, type Award } from '@belot/progression';
 import { useLocalSession } from '../useLocalSession';
 import { OsmiceCard, OSMICE_INK } from './OsmiceCard';
 import { Avatar } from '../../avatars';
@@ -152,15 +153,20 @@ export function OsmiceTable({
   source: SessionSource<typeof OSMICE>;
   onExit: () => void;
 }) {
+  // The screen stays on at a table, as at Bela's; not on the web (see OfflineGame).
+  // The platform never changes at runtime, so the hook order is stable.
+  if (Platform.OS !== 'web') useKeepAwake(); // eslint-disable-line react-hooks/rules-of-hooks
   const lang = useMemo(() => new Lang(settings.locale), [settings.locale]);
   const t = lang.osmice;
   const g = lang.games;
   const motion = useMotionPolicy(settings.motion);
   const reduced = motion === 'reduced';
   const win = useWindowDimensions();
-  const profileRef = useRef(loadProfile());
 
-  const [remark, setRemark] = useState<string>('');
+  // What the last move did, kept as its events and put into words as drawn: a
+  // player hidden a moment later must not stay named in it.
+  const [lastMove, setLastMove] = useState<OsmiceEvent[]>([]);
+  const remark = useMemo(() => describeMove(lastMove, me, t, (seat) => people[seat]!.name) ?? '', [lastMove, me, t, people]);
   const [award, setAward] = useState<Award | null>(null);
   const [lastCardSeat, setLastCardSeat] = useState<number | null>(null);
 
@@ -175,8 +181,7 @@ export function OsmiceTable({
         queueMicrotask(() => {
           const events = burst.current;
           burst.current = [];
-          const said = describeMove(events, me, t, (seat) => people[seat]!.name);
-          if (said !== null) setRemark(said);
+          if (describeMove(events, me, t, () => '') !== null) setLastMove(events);
         });
       }
       burst.current.push(e);
@@ -218,8 +223,9 @@ export function OsmiceTable({
           if (mine) buzz('medium');
           // The round is over: "Zadnja!" has nothing left to warn about behind the sheet.
           setLastCardSeat(null);
-          const r = applyRoundOutcome(profileRef.current, 'osmice', mine);
-          profileRef.current = r.profile;
+          // The profile as it is now and today's date, as at Bela: a round that
+          // ends past midnight counts for the new day's quests.
+          const r = applyRoundOutcome(loadProfile(), 'osmice', mine, isoDay(new Date()));
           saveProfile(r.profile);
           setAward(r.award);
           levelCue(r.award);
@@ -228,8 +234,7 @@ export function OsmiceTable({
         case 'matchOver': {
           const mine = e.winner === me;
           playSfx(mine ? 'matchWon' : 'matchLost');
-          const r = applyGameMatchOutcome(profileRef.current, 'osmice', mine);
-          profileRef.current = r.profile;
+          const r = applyGameMatchOutcome(loadProfile(), 'osmice', mine, isoDay(new Date()));
           saveProfile(r.profile);
           // The match's award joins the round's on the one sheet.
           setAward((prev) =>
@@ -244,7 +249,7 @@ export function OsmiceTable({
           break;
       }
     },
-    [people, t, me],
+    [t, me],
   );
 
   const game = source(onEvent);
@@ -353,6 +358,9 @@ export function OsmiceTable({
   // in a field of empty felt. Told by the height: in a browser the app sits
   // in a phone-wide frame, as tall as the tablet but no wider.
   const roomy = !landscape && areaH >= 900;
+  // A small phone upright, where the others may take two rows: smaller faces
+  // and a closer felt, or the middle cut the felt's rim off top and bottom.
+  const tight = !landscape && areaH < 640;
   // Their tiles share the width, four to a row (five on a wide screen), never
   // smaller than a phone's nor so big a row holds only two.
   const perRow = Math.max(1, Math.min(players - 1, areaW >= 700 ? 5 : 4));
@@ -414,6 +422,7 @@ export function OsmiceTable({
     <OpponentTile
       key={seat}
       compact={landscape}
+      small={tight && players > 4}
       tileW={tileW}
       person={people[seat]!}
       cards={view.handCounts[seat]!}
@@ -427,34 +436,35 @@ export function OsmiceTable({
 
   const felt = (
     <View style={[styles.middle, landscape && styles.middleLand]} onLayout={measure(setMiddle)}>
-      <View style={[styles.felt, landscape && styles.feltLand, roomy && styles.feltRoomy, { backgroundColor: ground.felt, borderColor: ground.rim }]}>
+      <View style={[styles.felt, landscape && styles.feltLand, roomy && styles.feltRoomy, tight && styles.feltTight, { backgroundColor: ground.felt, borderColor: ground.rim }]}>
         <View style={styles.piles}>
           <PressScale
             onPress={() => canDraw && game.myTurn && game.submit({ type: 'DRAW', seat: me })}
             disabled={!canDraw || !game.myTurn}
             accessibilityLabel={`${t.draw} (${view.drawPileCount})`}
             accessibilityRole="button"
+            testID="deck"
           >
             <View style={[styles.deck, canDraw && game.myTurn && styles.deckLive]}>
               <OsmiceCard card={null} width={pileCard} />
             </View>
-            <Text style={[styles.deckCount, num]}>{view.drawPileCount}</Text>
+            <Text style={[styles.deckCount, num]} maxFontSizeMultiplier={1.3}>{view.drawPileCount}</Text>
           </PressScale>
-          <View style={[styles.pile, { borderColor: OSMICE_INK[view.colour] }]} accessibilityLabel={view.top ? cardLabel(t, view.top) : ''}>
+          <View style={[styles.pile, { borderColor: OSMICE_INK[view.colour] }]} accessible accessibilityRole="image" accessibilityLabel={view.top ? cardLabel(t, view.top) : ''}>
             {view.top ? <OsmiceCard card={view.top} width={pileCard} /> : null}
           </View>
         </View>
         <View style={[styles.words, landscape && styles.wordsLand]}>
-          <View style={[styles.colourRow, landscape && styles.colourRowLand]}>
+          <View style={[styles.colourRow, landscape && styles.colourRowLand, tight && styles.colourRowTight]}>
             <View style={[styles.colourDot, { backgroundColor: OSMICE_INK[view.colour] }]} />
-            <Text style={styles.colourText}>{t.activeColour(t.colour[view.colour])}</Text>
-            <Text style={styles.direction}>{view.direction === 1 ? '↻' : '↺'}</Text>
+            <Text style={styles.colourText} maxFontSizeMultiplier={1.3}>{t.activeColour(t.colour[view.colour])}</Text>
+            <Text style={styles.direction} maxFontSizeMultiplier={1.3}>{view.direction === 1 ? '↻' : '↺'}</Text>
           </View>
           {/* What just happened, and whose go it is now: two lines, so neither hides the other. */}
-          <Text style={[styles.remark, landscape && styles.textLand]} numberOfLines={2} accessibilityLiveRegion="polite">
+          <Text style={[styles.remark, landscape && styles.textLand]} numberOfLines={2} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3}>
             {remark}
           </Text>
-          <Text style={[styles.status, landscape ? styles.textLand : styles.statusTwoLines]} numberOfLines={2}>
+          <Text style={[styles.status, landscape ? styles.textLand : styles.statusTwoLines]} numberOfLines={2} maxFontSizeMultiplier={1.3}>
             {status}
           </Text>
         </View>
@@ -466,15 +476,15 @@ export function OsmiceTable({
     <View style={[styles.me, game.myTurn && styles.meOnTurn]} onLayout={(e) => setStripW(Math.round(e.nativeEvent.layout.width))}>
       <View style={styles.meRow}>
         <Avatar id={people[me]!.avatar} size={28} />
-        <Text style={styles.meName} numberOfLines={1}>
+        <Text style={styles.meName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {people[me]!.name}
         </Text>
         {lastCardSeat === me ? <LastCard text={t.lastCard} reduced={reduced} /> : null}
-        <Text style={[styles.meScore, num]} numberOfLines={1}>
+        <Text style={[styles.meScore, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {t.score}: {view.scores[me]}
         </Text>
-        {canPass && game.myTurn ? <Button label={t.pass} compact onPress={() => game.submit({ type: 'PASS', seat: me })} /> : null}
-        {canDraw && game.myTurn && !view.drawn ? <Button label={t.draw} compact tone="strong" onPress={() => game.submit({ type: 'DRAW', seat: me })} /> : null}
+        {canPass && game.myTurn ? <Button maxFontSizeMultiplier={1.3} label={t.pass} testID="pass" compact onPress={() => game.submit({ type: 'PASS', seat: me })} /> : null}
+        {canDraw && game.myTurn && !view.drawn ? <Button maxFontSizeMultiplier={1.3} label={t.draw} testID="draw" compact tone="strong" onPress={() => game.submit({ type: 'DRAW', seat: me })} /> : null}
       </View>
       <ScrollView
         ref={handScroll}
@@ -493,6 +503,7 @@ export function OsmiceTable({
                 onPress={() => tapCard(c)}
                 accessibilityRole="button"
                 accessibilityLabel={drawn ? `${cardLabel(t, c)}, ${t.drawnTag}` : cardLabel(t, c)}
+                testID={`card-${c.id}`}
                 // Disabled, not only shaded: react-native-web writes aria-disabled from this prop
                 // alone, so a card that cannot go says so to a screen reader in a browser too.
                 disabled={!live}
@@ -521,24 +532,31 @@ export function OsmiceTable({
     </View>
   );
 
+  // What a screen reader may reach: under a sheet only the header above it, and
+  // under the leave question nothing else at all. Hidden outright, because
+  // accessibilityViewIsModal does nothing on Android or the web.
+  const sheetUp = wildFor !== null || game.roundOver || game.matchOver;
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: ground.page }]}>
       {/* header, and the online strip under it */}
       <View
+        collapsable={false}
+        aria-hidden={confirmLeave}
         onLayout={(e) => {
           const { y, height } = e.nativeEvent.layout;
           setHeaderBottom(Math.round(y + height));
         }}
       >
         <View style={styles.header}>
-          <Button label={lang.s.ui.leaveTable} compact onPress={leave} />
-          <Text style={styles.title}>{t.name}</Text>
-          <Text style={styles.target}>{t.target(view.matchTarget)}</Text>
+          <Button maxFontSizeMultiplier={1.3} label={lang.s.ui.leaveTable} testID="leave" compact onPress={leave} />
+          <Text style={styles.title} maxFontSizeMultiplier={1.3}>{t.name}</Text>
+          <Text style={styles.target} maxFontSizeMultiplier={1.3}>{t.target(view.matchTarget)}</Text>
         </View>
         <TableBanner />
       </View>
 
-      <View style={[styles.body, landscape && styles.bodyLand]} onLayout={measure(setArea)}>
+      <View collapsable={false} aria-hidden={sheetUp || confirmLeave} style={[styles.body, landscape && styles.bodyLand]} onLayout={measure(setArea)}>
         {landscape ? (
           <>
             {/* the others down the side, where the felt cannot cover them */}
@@ -561,19 +579,19 @@ export function OsmiceTable({
 
       {/* a wild's colour */}
       {wildFor ? (
-        <View style={[styles.scrim, { top: headerBottom }]}>
+        <View collapsable={false} aria-hidden={confirmLeave} style={[styles.scrim, { top: headerBottom }]}>
           <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={[styles.sheet, { backgroundColor: ground.page }]}>
-            <Text style={styles.sheetTitle}>{t.pickColour}</Text>
+            <Text style={styles.sheetTitle} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{t.pickColour}</Text>
             <View style={styles.colourPick}>
               {COLOURS.map((c) => (
-                <PressScale key={c} onPress={() => pickColour(c)} accessibilityRole="button" accessibilityLabel={t.colour[c]}>
+                <PressScale key={c} onPress={() => pickColour(c)} accessibilityRole="button" accessibilityLabel={t.colour[c]} testID={`colour-${c}`}>
                   <View style={[styles.swatch, { backgroundColor: OSMICE_INK[c] }]}>
-                    <Text style={styles.swatchText}>{t.colour[c]}</Text>
+                    <Text style={styles.swatchText} maxFontSizeMultiplier={1.3}>{t.colour[c]}</Text>
                   </View>
                 </PressScale>
               ))}
             </View>
-            <Button label={lang.s.ui.back} onPress={() => setWildFor(null)} />
+            <Button maxFontSizeMultiplier={1.3} label={lang.s.ui.back} testID="colour-back" onPress={() => setWildFor(null)} />
           </Animated.View>
         </View>
       ) : null}
@@ -585,12 +603,12 @@ export function OsmiceTable({
         // stacked over the award and the button. So it goes wide instead, the
         // scores on the left and the award and buttons beside them, and every
         // player's row is in view without a scroll.
-        <View style={[styles.scrim, landscape && styles.scrimLand, { top: headerBottom }]}>
+        <View collapsable={false} aria-hidden={confirmLeave} style={[styles.scrim, landscape && styles.scrimLand, { top: headerBottom }]}>
           <Animated.View
             entering={reduced ? undefined : FadeInDown.duration(200)}
             style={[styles.sheet, styles.sheetTall, landscape && styles.sheetWide, { backgroundColor: ground.page }]}
           >
-            <Text style={styles.sheetTitle}>{sheetTitle(t, view.lastRound, game.matchOver, me, name)}</Text>
+            <Text style={styles.sheetTitle} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{sheetTitle(t, view.lastRound, game.matchOver, me, name)}</Text>
             <View style={landscape ? styles.sheetCols : styles.sheetStack}>
               <RoundScores t={t} people={people} me={me} scores={view.scores} last={view.lastRound} wide={landscape} />
               <View style={landscape ? styles.sheetSide : styles.sheetFoot}>
@@ -599,18 +617,18 @@ export function OsmiceTable({
                     {award.xp > 0 ? (
                       <>
                         <Star size={16} />
-                        <Text style={[styles.awardText, num]}>+{award.xp} XP</Text>
+                        <Text style={[styles.awardText, num]} maxFontSizeMultiplier={1.3}>+{award.xp} XP</Text>
                       </>
                     ) : null}
                     {award.coins > 0 ? (
                       <>
                         <Coin size={14} />
-                        <Text style={[styles.awardText, num]}>+{award.coins}</Text>
+                        <Text style={[styles.awardText, num]} maxFontSizeMultiplier={1.3}>+{award.coins}</Text>
                       </>
                     ) : null}
                     {/* A new level, the way Bela's sheet says it. */}
                     {award.levelUp !== null ? (
-                      <Text style={[styles.levelText, num]}>
+                      <Text style={[styles.levelText, num]} maxFontSizeMultiplier={1.3}>
                         {lang.s.ui.level} {award.levelUp}
                       </Text>
                     ) : null}
@@ -620,11 +638,11 @@ export function OsmiceTable({
                   // Beside the scores the column is too narrow for two buttons
                   // side by side ("Nova partija"), so there they stack.
                   <View style={landscape ? styles.sheetButtonsSide : styles.sheetButtons}>
-                    <Button label={g.back} onPress={onExit} />
-                    <Button label={t.newMatch} tone="strong" onPress={game.newMatch} />
+                    <Button maxFontSizeMultiplier={1.3} label={g.back} testID="back" onPress={onExit} />
+                    <Button maxFontSizeMultiplier={1.3} label={t.newMatch} testID="new-match" tone="strong" onPress={game.newMatch} />
                   </View>
                 ) : (
-                  <Button label={t.nextRound} tone="strong" onPress={game.nextRound} />
+                  <Button maxFontSizeMultiplier={1.3} label={t.nextRound} testID="next-round" tone="strong" onPress={game.nextRound} />
                 )}
               </View>
             </View>
@@ -690,9 +708,9 @@ function RoundScores({
     <ScrollView ref={list} style={[styles.scores, wide && styles.scoresWide]} contentContainerStyle={styles.scoresInner} persistentScrollbar>
       <View style={styles.scoreRow} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <View style={styles.scoreAvatar} />
-        <Text style={styles.scoreName} />
-        <Text style={styles.scoreHead}>{t.roundColumn}</Text>
-        <Text style={[styles.scoreHead, styles.scoreHeadTotal]}>{t.totalColumn}</Text>
+        <Text style={styles.scoreName} maxFontSizeMultiplier={1.3} />
+        <Text style={styles.scoreHead} maxFontSizeMultiplier={1.3}>{t.roundColumn}</Text>
+        <Text style={[styles.scoreHead, styles.scoreHeadTotal]} maxFontSizeMultiplier={1.3}>{t.totalColumn}</Text>
       </View>
       {rows.map((seat) => {
         const won = last !== null && seat === last.winner;
@@ -701,20 +719,20 @@ function RoundScores({
         return (
           <View key={seat} style={styles.scoreRow} accessible accessibilityLabel={`${people[seat]!.name}, ${said}, ${t.totalColumn}: ${t.points(scores[seat]!)}`}>
             <Avatar id={people[seat]!.avatar} size={22} />
-            <Text style={[styles.scoreName, seat === me && styles.scoreMe, won && styles.scoreWinner]} numberOfLines={1}>
+            <Text style={[styles.scoreName, seat === me && styles.scoreMe, won && styles.scoreWinner]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {people[seat]!.name}
             </Text>
             <View style={styles.scoreRound}>
               {won ? (
-                <Text style={[styles.scoreGain, num]}>+{last!.points}</Text>
+                <Text style={[styles.scoreGain, num]} maxFontSizeMultiplier={1.3}>+{last!.points}</Text>
               ) : last ? (
                 <>
                   <OsmiceCard card={null} width={10} />
-                  <Text style={[styles.scoreLeft, num]}>{left}</Text>
+                  <Text style={[styles.scoreLeft, num]} maxFontSizeMultiplier={1.3}>{left}</Text>
                 </>
               ) : null}
             </View>
-            <Text style={[styles.scoreValue, num]}>{scores[seat]}</Text>
+            <Text style={[styles.scoreValue, num]} maxFontSizeMultiplier={1.3}>{scores[seat]}</Text>
           </View>
         );
       })}
@@ -726,7 +744,7 @@ function RoundScores({
 function LastCard({ text, reduced, over = false }: { text: string; reduced: boolean; over?: boolean }) {
   return (
     <Animated.View entering={reduced ? undefined : FadeInDown.duration(160)} style={[styles.bubble, over && styles.bubbleOver]}>
-      <Text style={styles.bubbleText} numberOfLines={1}>
+      <Text style={styles.bubbleText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
         {text}
       </Text>
     </Animated.View>
@@ -746,6 +764,7 @@ function OpponentTile({
   onTurn,
   lastCard,
   compact,
+  small,
   tileW,
   reduced,
   t,
@@ -756,6 +775,8 @@ function OpponentTile({
   onTurn: boolean;
   lastCard: boolean;
   compact: boolean;
+  /** Two rows of tiles on a small phone: a smaller face. */
+  small: boolean;
   tileW?: number;
   reduced: boolean;
   t: Lang['osmice'];
@@ -765,7 +786,7 @@ function OpponentTile({
   const count = (
     <View style={styles.oppRow}>
       <OsmiceCard card={null} width={compact ? 12 : big ? 20 : 14} />
-      <Text style={[big ? styles.oppCountBig : styles.oppCount, num]}>{cards}</Text>
+      <Text style={[big ? styles.oppCountBig : styles.oppCount, num]} maxFontSizeMultiplier={1.3}>{cards}</Text>
     </View>
   );
   if (compact) {
@@ -773,7 +794,7 @@ function OpponentTile({
       <View style={[styles.opponent, styles.opponentCompact, onTurn && styles.onTurn]} accessible accessibilityLabel={label}>
         <Avatar id={person.avatar} size={28} />
         <View style={styles.oppText}>
-          <Text style={styles.oppName} numberOfLines={1}>
+          <Text style={styles.oppName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {person.name}
           </Text>
           <View style={styles.oppLine}>
@@ -783,7 +804,7 @@ function OpponentTile({
             {lastCard ? (
               <LastCard text={t.lastCard} reduced={reduced} />
             ) : (
-              <Text style={[styles.oppScore, num]} numberOfLines={1}>
+              <Text style={[styles.oppScore, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 {t.points(score)}
               </Text>
             )}
@@ -794,12 +815,12 @@ function OpponentTile({
   }
   return (
     <View style={[styles.opponent, big && [styles.opponentBig, { width: tileW }], onTurn && styles.onTurn]} accessible accessibilityLabel={label}>
-      <Avatar id={person.avatar} size={big ? 48 : 34} />
-      <Text style={[styles.oppName, styles.oppNameTile, big && [styles.oppNameBig, { maxWidth: tileW - space.sm * 2 }]]} numberOfLines={1}>
+      <Avatar id={person.avatar} size={big ? 48 : small ? 24 : 34} />
+      <Text style={[styles.oppName, styles.oppNameTile, big && [styles.oppNameBig, { maxWidth: tileW - space.sm * 2 }]]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
         {person.name}
       </Text>
       {count}
-      <Text style={[big ? styles.oppScoreBig : styles.oppScore, num]} numberOfLines={1}>
+      <Text style={[big ? styles.oppScoreBig : styles.oppScore, num]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
         {t.points(score)}
       </Text>
       {lastCard ? <LastCard text={t.lastCard} reduced={reduced} over /> : null}
@@ -859,6 +880,7 @@ const styles = StyleSheet.create({
   // On a tall screen the table takes the whole middle, the piles and the words
   // spread down it, rather than a small felt with a band of bare page above and below.
   feltRoomy: { flex: 1, justifyContent: 'space-evenly', marginVertical: space.md },
+  feltTight: { paddingVertical: space.xs },
   piles: { flexDirection: 'row', alignItems: 'center', gap: space.xxl },
   deck: { borderRadius: radius.card, borderWidth: 2, borderColor: 'transparent' },
   deckLive: { borderColor: signal.turn },
@@ -868,6 +890,7 @@ const styles = StyleSheet.create({
   wordsLand: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
   colourRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
   colourRowLand: { marginTop: 0 },
+  colourRowTight: { marginTop: 2 },
   colourDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 1, borderColor: stroke.edge },
   colourText: { ...type.sub, color: ink.hi },
   direction: { ...type.h3, color: ink.mid },

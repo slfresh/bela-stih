@@ -2,6 +2,9 @@ import type { LocaleId } from './index';
 
 /** What every casino table says, and Baccarat's own words, in all three languages. */
 
+export type Rank52Key = '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'T' | 'J' | 'Q' | 'K' | 'A';
+export type Suit52Key = 'spades' | 'hearts' | 'diamonds' | 'clubs';
+
 export interface CasinoStrings {
   /** The home panel's heading for the casino games, and the line under it. */
   heading: string;
@@ -37,7 +40,23 @@ export interface CasinoStrings {
   allDown: string;
   /** A round whose bets all came back. */
   pushed: string;
+  /** A French-deck card in words, for a screen reader: "as pik", "ten of hearts". */
+  card: (rank: Rank52Key, suit: Suit52Key) => string;
+  /** ...and one lying face down. */
+  faceDown: string;
 }
+
+/** The French deck's words. Bela's own (Lang.cardName) name the mađarice suits, so these are separate. */
+const RANK52: Record<LocaleId, Record<Rank52Key, string>> = {
+  hr: { '2': 'dvojka', '3': 'trojka', '4': 'četvorka', '5': 'petica', '6': 'šestica', '7': 'sedmica', '8': 'osmica', '9': 'devetka', T: 'desetka', J: 'dečko', Q: 'dama', K: 'kralj', A: 'as' },
+  'sr-Cyrl': { '2': 'двојка', '3': 'тројка', '4': 'четворка', '5': 'петица', '6': 'шестица', '7': 'седмица', '8': 'осмица', '9': 'деветка', T: 'десетка', J: 'жандар', Q: 'дама', K: 'краљ', A: 'ас' },
+  en: { '2': 'two', '3': 'three', '4': 'four', '5': 'five', '6': 'six', '7': 'seven', '8': 'eight', '9': 'nine', T: 'ten', J: 'jack', Q: 'queen', K: 'king', A: 'ace' },
+};
+const SUIT52: Record<LocaleId, Record<Suit52Key, string>> = {
+  hr: { spades: 'pik', hearts: 'herc', diamonds: 'karo', clubs: 'tref' },
+  'sr-Cyrl': { spades: 'пик', hearts: 'херц', diamonds: 'каро', clubs: 'треф' },
+  en: { spades: 'spades', hearts: 'hearts', diamonds: 'diamonds', clubs: 'clubs' },
+};
 
 export interface BaccaratStrings {
   name: string;
@@ -59,7 +78,7 @@ export interface BaccaratStrings {
 const CASINO: Record<LocaleId, CasinoStrings> = {
   hr: {
     heading: 'Kasino stol',
-    playMoney: 'Samo žetoni za igru: ne kupuju se, ne mijenjaju se za novčiće ni za novac, i dopunjuju se svaki dan.',
+    playMoney: 'Samo žetoni za igru: ne kupuju se, ne mijenjaju se za novčiće ni za novac, i kad ih ostane malo, dopune se jednom dnevno.',
     chips: 'Žetoni',
     balance: (n) => `Žetoni: ${n}`,
     buyIn: (n) => `Sjedaš sa ${n} žetona`,
@@ -83,10 +102,12 @@ const CASINO: Record<LocaleId, CasinoStrings> = {
     limit: (n) => `Najviše ${n}`,
     allDown: 'Nema više žetona za dodati: dijeli ili poništi.',
     pushed: 'Ulozi su vraćeni',
+    card: (rank, suit) => `${RANK52.hr[rank]} ${SUIT52.hr[suit]}`,
+    faceDown: 'zatvorena karta',
   },
   'sr-Cyrl': {
     heading: 'Казино сто',
-    playMoney: 'Само жетони за игру: не купују се, не мењају се за новчиће ни за новац, и допуњују се сваког дана.',
+    playMoney: 'Само жетони за игру: не купују се, не мењају се за новчиће ни за новац, и кад их остане мало, допуне се једном дневно.',
     chips: 'Жетони',
     balance: (n) => `Жетони: ${n}`,
     buyIn: (n) => `Седаш са ${n} жетона`,
@@ -110,10 +131,12 @@ const CASINO: Record<LocaleId, CasinoStrings> = {
     limit: (n) => `Највише ${n}`,
     allDown: 'Нема више жетона за додавање: дели или поништи.',
     pushed: 'Улози су враћени',
+    card: (rank, suit) => `${RANK52['sr-Cyrl'][rank]} ${SUIT52['sr-Cyrl'][suit]}`,
+    faceDown: 'затворена карта',
   },
   en: {
     heading: 'Casino table',
-    playMoney: 'Play chips only: never bought, never exchanged for coins or money, and topped up every day.',
+    playMoney: 'Play chips only: never bought, never exchanged for coins or money, and topped up once a day when you run low.',
     chips: 'Chips',
     balance: (n) => `Chips: ${n}`,
     buyIn: (n) => `You sit down with ${n} chips`,
@@ -137,6 +160,8 @@ const CASINO: Record<LocaleId, CasinoStrings> = {
     limit: (n) => `Limit ${n}`,
     allDown: 'No chip left to add: deal or clear.',
     pushed: 'Bets returned',
+    card: (rank, suit) => `${RANK52.en[rank]} of ${SUIT52.en[suit]}`,
+    faceDown: 'face-down card',
   },
 };
 

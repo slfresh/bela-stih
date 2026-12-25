@@ -1,6 +1,8 @@
 import { memo } from 'react';
+import { View } from 'react-native';
 import Svg, { ClipPath, Defs, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import type { Card52 } from '@belot/cards';
+import type { Lang } from '@belot/i18n';
 import { FrenchPip, frenchColour } from '../../deck/french';
 import { garb } from '../../deck/palette';
 import { font } from '../../theme';
@@ -68,11 +70,22 @@ function Back() {
   );
 }
 
-/** One card, face up (`card`) or face down (`null`), `width` wide at 2:3. */
-export const Card52View = memo(function Card52View({ card, width }: { card: Card52 | null; width: number }) {
-  return (
+/**
+ * One card, face up (`card`) or face down (`null`), `width` wide at 2:3. A
+ * drawing says nothing to a screen reader, so at a table it is given the
+ * `lang` to be named in ("as pik"); without one it is decoration (the home
+ * screen's rows, which carry their game's name) and is kept out of its way.
+ */
+export const Card52View = memo(function Card52View({ card, width, lang }: { card: Card52 | null; width: number; lang?: Lang }) {
+  const art = (
     <Svg width={width} height={width * 1.5} viewBox="0 0 100 150">
       {card ? <Face card={card} /> : <Back />}
     </Svg>
+  );
+  if (!lang) return <View aria-hidden>{art}</View>;
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={card ? lang.casino.card(card.rank, card.suit) : lang.casino.faceDown}>
+      {art}
+    </View>
   );
 });

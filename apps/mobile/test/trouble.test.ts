@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Lang, LOCALE_IDS } from '@belot/i18n';
 import { WRONG_GAME_CODE } from '../src/net/proto';
-import { retryHelps, troubleOf } from '../src/net/trouble';
+import { isWrongGame, retryHelps, troubleOf } from '../src/net/trouble';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f: string) => readFileSync(join(here, '..', f), 'utf8');
@@ -30,6 +30,11 @@ describe('a failed way to a table, in the player-s words', () => {
     expect(troubleOf({ code: 4302, message: 'blocked' })).toBe('blocked');
     expect(t).toBe('noSuchTable');
     expect(retryHelps(t)).toBe(false);
+    // ...but the code itself is good, and only this refusal says so.
+    expect(isWrongGame({ code: WRONG_GAME_CODE, message: 'wrong game' })).toBe(true);
+    for (const e of [{ code: 4212, message: 'room "ZZZZZ" not found' }, { code: 4302 }, new TypeError('Failed to fetch'), null]) {
+      expect(isWrongGame(e)).toBe(false);
+    }
   });
 
   it('offers to try again only where that can help', () => {

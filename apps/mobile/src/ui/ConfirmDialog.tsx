@@ -52,8 +52,8 @@ export function ConfirmDialog({
           {body ? <Text style={styles.body}>{body}</Text> : null}
         </View>
         <View style={styles.buttons}>
-          <Button label={cancelLabel} tone="strong" onPress={onCancel} style={styles.button} />
-          <Button label={confirmLabel} tone="plain" onPress={onConfirm} style={styles.button} />
+          <Button label={cancelLabel} testID="confirm-no" tone="strong" onPress={onCancel} style={styles.button} />
+          <Button label={confirmLabel} testID="confirm-yes" tone="plain" onPress={onConfirm} style={styles.button} />
         </View>
       </Animated.View>
     </Animated.View>

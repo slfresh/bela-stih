@@ -11,7 +11,7 @@ import { AnchorMap } from '../anim/AnchorRegistry';
 import { Director, timingsFor, type MotionPolicy } from '../anim/director';
 import { botThinkMs } from '../anim/think';
 import { EMPTY_LOG, logEvent } from '../matchLog';
-import { troubleOf, type Trouble } from './trouble';
+import { isWrongGame, troubleOf, type Trouble } from './trouble';
 import { isPlayMode, modeFromLegacy, type PlayMode } from '../playMode';
 import { isBotLevel, type BotLevel } from '@belot/bots';
 import { loudnessOf, sniffMime, type VoiceMime, type VoiceEcho } from '../voice/voice';
@@ -217,6 +217,8 @@ export function useNetGame(settings: Settings) {
   const [refusals, setRefusals] = useState(0);
   // Why the last attempt to reach a table failed, in the player's terms.
   const [trouble, setTrouble] = useState<Trouble | null>(null);
+  /** The last refusal was a code for another game's table. */
+  const [wrongGame, setWrongGame] = useState(false);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [seat, setSeat] = useState<Seat | null>(null);
   const [view, setView] = useState<PublicView | null>(null);
@@ -757,6 +759,7 @@ export function useNetGame(settings: Settings) {
       setStatus('connecting');
       setError(null);
       setTrouble(null);
+      setWrongGame(false);
       try {
         const client = new Client(SERVER_URL);
         const room = await make(client);
@@ -776,6 +779,7 @@ export function useNetGame(settings: Settings) {
         // The library's words ("room \"X\" is locked") are for the log.
         setError((err as Error).message || langRef.current.s.ui.cannotConnect(SERVER_URL));
         setTrouble(troubleOf(err));
+        setWrongGame(isWrongGame(err));
       }
     },
     [attach, leave],
@@ -861,6 +865,8 @@ export function useNetGame(settings: Settings) {
   const voiceRef = useRef(settings.voice);
   voiceRef.current = settings.voice;
 
+  // Every join also names its game, so a code for another game's table is
+  // refused as that (4305) and can be handed to the client that plays it.
   /** What every join says about this installation (identity.ts): its ID and its block list. */
   const identity = useCallback(() => ({ installId: installIdRef.current, blocked: blockedRef.current }), []);
 
@@ -868,7 +874,7 @@ export function useNetGame(settings: Settings) {
     () =>
       connect(async (c) => {
         try {
-          return await eitherRoom((room) => c.joinOrCreate(room, { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, ...identity() }));
+          return await eitherRoom((room) => c.joinOrCreate(room, { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, games: ['bela'], ...identity() }));
         } catch (err) {
           // The open table already has somebody playing from this connection.
           // With no accounts the server cannot tell a second player here from
@@ -879,7 +885,7 @@ export function useNetGame(settings: Settings) {
           // the matchmaker would offer the same table again, so a fresh one.
           const code = (err as { code?: number } | null)?.code;
           if (code !== SAME_ORIGIN_CODE && code !== BLOCKED_CODE) throw err;
-          return await eitherRoom((room) => c.create(room, { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, ...identity() }));
+          return await eitherRoom((room) => c.create(room, { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, games: ['bela'], ...identity() }));
         }
       }),
     [connect, name, avatar, identity],
@@ -898,6 +904,7 @@ export function useNetGame(settings: Settings) {
           receipts: true,
           proto: PROTO,
           appVersion: APP_VERSION,
+          games: ['bela'],
           ...identity(),
           private: true,
           mode: settings.difficulty,
@@ -912,7 +919,7 @@ export function useNetGame(settings: Settings) {
     [connect, name, avatar, settings.difficulty, settings.doubleWin, settings.botLevel, identity],
   );
   const joinById = useCallback(
-    (id: string) => connect((c) => c.joinById(normalizeCode(id), { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, ...identity() })),
+    (id: string) => connect((c) => c.joinById(normalizeCode(id), { name, avatar, gifts: true, voice: voiceRef.current, receipts: true, proto: PROTO, appVersion: APP_VERSION, games: ['bela'], ...identity() })),
     [connect, name, avatar, identity],
   );
 
@@ -1088,6 +1095,7 @@ export function useNetGame(settings: Settings) {
     refusals,
     error,
     trouble,
+    wrongGame,
     roomId,
     seat,
     view,
