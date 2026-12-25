@@ -39,8 +39,6 @@ Open, and for the owner to decide:
 
 Open, to build:
 
-- The server knows emotes, gifts and voice at every table; the new games' tables have no buttons for
-  them.
 - Bela's offline screen and `useGame` still use their own director. Moving them onto
   `useLocalSession` is optional and nothing above needs it.
 

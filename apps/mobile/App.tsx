@@ -17,6 +17,7 @@ import { BlackjackGame } from './src/games/casino/BlackjackGame';
 import { HoldemGame } from './src/games/casino/HoldemGame';
 import { OnlineTable } from './src/games/OnlineTable';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { LicencesScreen } from './src/screens/LicencesScreen';
 import { RulesScreen } from './src/screens/RulesScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { StatsScreen } from './src/screens/StatsScreen';
@@ -61,7 +62,7 @@ import { MotionProvider } from './src/anim/MotionHere';
  * 'gameRules' is the home screen with how to play one of the other games
  * open over it: a step of its own, so Back closes the sheet, not the app.
  */
-type MenuScreen = 'home' | 'gameRules' | 'shop' | 'settings' | 'profile' | 'rules' | 'history' | 'stats';
+type MenuScreen = 'home' | 'gameRules' | 'shop' | 'settings' | 'profile' | 'rules' | 'licences' | 'history' | 'stats';
 
 /**
  * A handful of screens and no router: the menu (home plus shop / settings /
@@ -225,7 +226,10 @@ export default function App() {
             onProfileChange={updateProfile}
             onBack={toHome}
             onOpenRules={() => setMenu('rules')}
+            onOpenLicences={() => setMenu('licences')}
           />
+        ) : menu === 'licences' ? (
+          <LicencesScreen lang={lang} onBack={toHome} />
         ) : menu === 'rules' ? (
           <RulesScreen lang={lang} settings={settings} onBack={toHome} />
         ) : menu === 'history' ? (

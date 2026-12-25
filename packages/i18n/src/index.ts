@@ -162,6 +162,9 @@ export interface UiStrings {
   crashCopied: string;
 
   privacyPolicy: string;
+  /** Whose open-source work ships inside the app: the page, and the line over it. */
+  licences: string;
+  licencesIntro: string;
 
   /** Localized text for the phrase emotes (bravo/brze/ajme/hvala). */
   emotePhrase: (id: string) => string;
@@ -1049,6 +1052,8 @@ const hr: Strings = {
     crashCopy: 'Kopiraj izvještaj o grešci',
     crashCopied: 'Kopirano – pošalji na prijave@belastih.com',
     privacyPolicy: 'Pravila privatnosti',
+    licences: 'Licence otvorenog koda',
+    licencesIntro: 'U aplikaciji je i rad drugih, koji ga dijele sa svima. Dodirni ime za tekst licence (na engleskom).',
 
     emotePhrase: (id) => HR_EMOTES[id] ?? id,
     emoteName: (id) => HR_EMOTE_NAMES[id] ?? HR_EMOTES[id] ?? id,
@@ -1660,6 +1665,8 @@ const srCyrl: Strings = {
     crashCopy: 'Копирај извештај о грешци',
     crashCopied: 'Копирано – пошаљи на prijave@belastih.com',
     privacyPolicy: 'Правила приватности',
+    licences: 'Лиценце отвореног кода',
+    licencesIntro: 'У апликацији је и рад других, који га деле са свима. Додирни име за текст лиценце (на енглеском).',
 
     emotePhrase: (id) => SR_EMOTES[id] ?? id,
     emoteName: (id) => SR_EMOTE_NAMES[id] ?? SR_EMOTES[id] ?? id,
@@ -2268,6 +2275,8 @@ const en: Strings = {
     crashCopy: 'Copy the error report',
     crashCopied: 'Copied – send it to prijave@belastih.com',
     privacyPolicy: 'Privacy policy',
+    licences: 'Open-source licences',
+    licencesIntro: 'This app also contains the work of others, who share it with everyone. Tap a name for the text of its licence.',
 
     emotePhrase: (id) => EN_EMOTES[id] ?? id,
     emoteName: (id) => EN_EMOTE_NAMES[id] ?? EN_EMOTES[id] ?? id,

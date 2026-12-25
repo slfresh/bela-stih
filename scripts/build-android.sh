@@ -151,6 +151,8 @@ MAP=apps/mobile/android/app/build/generated/sourcemaps/react/release/index.andro
 # artifact that was actually uploaded.
 AAB_SHA=$(sha1sum "$AAB" | cut -c1-8)
 if [ -f "$MAP" ]; then
+  # Every package in the bundle has its notice on the licences page.
+  node scripts/make-licences.mjs --map "$MAP"
   mkdir -p "apps/mobile/sourcemaps/$VERSION_CODE-$AAB_SHA"
   cp "$MAP" "apps/mobile/sourcemaps/$VERSION_CODE-$AAB_SHA/index.android.bundle.map"
   cp "$AAB" "apps/mobile/sourcemaps/$VERSION_CODE-$AAB_SHA/app-release.aab"

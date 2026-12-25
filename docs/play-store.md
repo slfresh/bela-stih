@@ -14,8 +14,8 @@ instead, so read the code off the finished bundle.
 Before a build with Texas Hold'em, Blackjack or Baccarat goes to **any** track,
 the owner decides whether to ship Bela + Osmice first or all five
 ([compliance-checklist.md](compliance-checklist.md), "Open decision"). The texts
-and forms below are for a build without the casino games; section 2a is what
-changes with them.
+and forms below are for a build without the casino games; section 2 has both
+versions.
 
 ## 0. One-time: the developer account
 
@@ -33,75 +33,20 @@ Console → **Create app** → name **Bela Štih** · language **Croatian** ·
 
 **App name:** `Bela Štih`
 
-**Short description (hr, ≤80 chars):**
-`Prava bela s prijateljima — online ili protiv botova. Bez prijave i reklama.`
+The texts are files, one folder per language, ready to paste
+(`apps/mobile/store/listing/hr`, `sr`, `en`; a test holds them to Play's
+limits: 80 characters short, 4,000 full):
 
-**Full description (hr):**
-```
-Bela kakvu igraš nedjeljom — na mobitelu.
+| The build has | Short description | Full description |
+| --- | --- | --- |
+| Bela and Osmice | `short.txt` | `full.txt` |
+| all five games | `short-with-casino.txt` | `full-with-casino.txt` |
 
-• Igraj online s prijateljima: napravi stol i pošalji im poveznicu, upadaju
-  jednim dodirom
-• Ili odmah protiv botova, bez interneta
-• Prave mađarice: zvanja, bela, štih-mač... sve po pravilima do 1001
-• Zovi zvanja na vrijeme — što se ne zove, propada!
-• Skupljaj novčiće, otključavaj avatare, poleđine karata i stolove
-• Dnevni bonusi i zadaci
-
-Bez prijave. Bez reklama. Bez kupnji — novčići se zarađuju samo igranjem i
-ne mogu se kupiti ni unovčiti.
-
-Napravljeno s ljubavlju prema beli. Dobar štih!
-```
-
-**Short description (en):**
-`Real Balkan Bela with friends — online or vs bots. No sign-up, no ads.`
-
-**Full description (en):**
-```
-The card game you play on Sunday afternoons — on your phone.
-
-• Play online with friends: open a table and send them a link, they join in
-  one tap
-• Or play instantly against bots, no internet needed
-• Authentic Tell-pattern cards: declarations, bela, all the real rules to 1001
-• Earn coins, unlock avatars, card backs and table felts
-• Daily bonuses and quests
-
-No account. No ads. No purchases — coins are earned by playing only, and can
-never be bought or cashed out.
-```
-
-### 2a. Drafts for the version with more games (not published)
-
-Use these only with a build that has these games. Names of other companies' card
-games stay out of the text.
-
-**Bela + Osmice** - add this line to the full description, the rest stays:
-
-- hr: `• Nova igra: Osmice, za 2 do 6 igrača, s vlastitim špilom`
-- en: `• New game: Osmice, for 2 to 6 players, with a deck of its own`
-
-**All five** - the line above, and this paragraph before "Bez prijave" /
-"No account":
-
-```
-Uz Belu i Osmice: Texas Hold'em, Blackjack i Baccarat, samo za žetone za igru.
-Nema pravog novca i nema nagrada. Žetoni se ne mogu kupiti, unovčiti ni
-zamijeniti za novčiće. Uspjeh u ovoj igri ne znači uspjeh u kockanju za pravi
-novac. Za odrasle.
-```
-
-```
-Beside Bela and Osmice: Texas Hold'em, Blackjack and Baccarat, for play chips
-only. No real money and no prizes. Chips can never be bought, cashed out or
-exchanged for coins. Success in this game does not mean success at real-money
-gambling. For adults.
-```
-
-The screenshots have to show the build they come with: the set below is Bela
-only. What Play requires in the text of an app with simulated gambling: check in
-Play Console.
+Never paste the texts of a build that is not the one uploaded. Croatian is the
+listing's default language; add Serbian and English under Store listing →
+Manage translations. Names of other companies' card games stay out of the text.
+What Play requires in the text of an app with simulated gambling: check in Play
+Console.
 
 **Assets** (all in `apps/mobile/store/` + screenshots below):
 - App icon 512×512: `store/icon-512.png`
@@ -126,7 +71,7 @@ interact" = yes, all gambling = no), target audience **13+**, **non-trader** DSA
 declaration, no ads.
 
 **With the casino games in the build** three of those change: IARC "simulated
-gambling" = **yes**, target audience **adults only**, and the store text (2a).
+gambling" = **yes**, target audience **adults only**, and the store text (section 2).
 Do all three before the build reaches any track, testing included. Data safety
 stays as it is. Osmice alone changes none of these answers; in the user-content
 questionnaire only the number of others who see a name grows (up to 5).
@@ -138,7 +83,7 @@ before promoting.
 
 ### Release notes
 
-Next version (DRAFT, not published; version code 36 or higher; for Bela + Osmice - the casino games are left out on purpose, see 2a) -
+Next version (DRAFT, not published; version code 36 or higher; for Bela + Osmice - the casino games are left out on purpose, see section 2) -
 - hr: *Nova igra: Osmice, za 2 do 6 igrača, protiv botova ili online s
   prijateljima i u brzoj igri. Ista poveznica ili šifra vodi za pravi stol,
   koja god igra bila. Jaki bot u Beli sada bolje surađuje s partnerom.*

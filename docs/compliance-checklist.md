@@ -241,11 +241,11 @@ the new certificate before promoting 1.3.0. If the rating would cost the
       id); add a bilingual crash-reporting section to the privacy page; ship
       all of that in the SAME release as the SDK. Shipping Sentry while the
       listing says "no data collected" is a real removal trigger.
-- [ ] **Open-source notices**: all shipped deps are MIT/BSD/Apache (verified —
-      zero copyleft). Before production, either generate a notices screen
-      (`npx license-checker-rseidelsohn --production`) or publish
-      `belastih.com/licenses` and link it from Settings. Fine to skip for the
-      closed track.
+- [x] **Open-source notices**: Settings → Open-source licences
+      (`scripts/make-licences.mjs`; the release build stops when a bundled npm
+      package has no notice). MIT/BSD/Apache and the like throughout; the one
+      weak-copyleft file is OkHttp's Public Suffix List (MPL-2.0, unmodified,
+      its source linked on the page).
 - [ ] **Trademark sanity check** (10 min): search "bela", "štih" at dziv.hr
       (Croatian IP office, classes 9/28/41). Audit found no collision; the
       name is generic-descriptive, so risk is low.

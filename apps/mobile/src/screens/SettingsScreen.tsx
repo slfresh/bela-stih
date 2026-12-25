@@ -35,6 +35,7 @@ export function SettingsScreen({
   onProfileChange,
   onBack,
   onOpenRules,
+  onOpenLicences,
 }: {
   lang: Lang;
   settings: Settings;
@@ -43,6 +44,7 @@ export function SettingsScreen({
   onBack: () => void;
   /** "Kako se igra". */
   onOpenRules: () => void;
+  onOpenLicences: () => void;
 }) {
   const ui = lang.s.ui;
   const [asking, setAsking] = useState(false);
@@ -536,6 +538,11 @@ export function SettingsScreen({
           accessibilityLabel={ui.privacyPolicy}
         >
           <Text style={styles.link}>{ui.privacyPolicy} ↗</Text>
+        </PressScale>
+      </Panel>
+      <Panel>
+        <PressScale onPress={onOpenLicences} hitSlop={6} testID="licences">
+          <Text style={styles.link}>{ui.licences}</Text>
         </PressScale>
       </Panel>
 
