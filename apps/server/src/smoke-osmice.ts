@@ -1,7 +1,7 @@
 import './ws-polyfill';
 import { Client, type Room } from 'colyseus.js';
 import { makeDeck, type OsmiceAction, type OsmiceEvent, type OsmiceView } from '@belot/games-osmice';
-import { MSG, ROOM_NAME_MODES, ROOM_NAMES, WRONG_GAME_CODE, type GameId, type GameRoomMessage } from './protocol';
+import { MSG, NO_SUCH_ROOM_CODE, ROOM_NAME_MODES, ROOM_NAMES, WRONG_GAME_CODE, type GameId, type GameRoomMessage } from './protocol';
 
 /**
  * Osmice over real websockets, against a running server (`npm run server`):
@@ -166,7 +166,10 @@ async function main(): Promise<void> {
   // Every game's codes come from one pool, so a code reaches any table: the
   // room must turn away an app that cannot play its game, before it sits.
   const belaApp = await refusal(() => clients[1]!.joinById(host.roomId, { name: 'Bela', gifts: true, voice: false, receipts: true, proto: 1 }));
-  if (belaApp !== WRONG_GAME_CODE) problems.push(`a Bela app joining an Osmice code got ${belaApp}, expected ${WRONG_GAME_CODE}`);
+  // An app from before the other games (1.6.1 and older) names none: it is told what it can say, "no such table".
+  if (belaApp !== NO_SUCH_ROOM_CODE) problems.push(`a Bela app joining an Osmice code got ${belaApp}, expected ${NO_SUCH_ROOM_CODE}`);
+  const newBela = await refusal(() => clients[1]!.joinById(host.roomId, { name: 'Bela', proto: 1, games: ['bela'] }));
+  if (newBela !== WRONG_GAME_CODE) problems.push(`a Bela join that names its game got ${newBela} for an Osmice code, expected ${WRONG_GAME_CODE}`);
   const bela = await clients[2]!.create(ROOM_NAME_MODES, { private: true, name: 'BelaHost' });
   bela.onMessage('*', () => {});
   const otherApp = await refusal(() => clients[1]!.joinById(bela.roomId, { name: 'Other', proto: 1, games: GAMES }));

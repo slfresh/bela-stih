@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import WsWebSocket from 'ws';
 import type { Room } from 'colyseus.js';
 import { BANNED_CODE, BLOCKED_CODE, MSG, ROOM_NAME_MODES, type EmoteMessage, type GiftMessage, type RoomMessage, type VoiceMessage } from './protocol';
 import { publishedId } from './identity';
+import { claimIp, Client } from './smoke-address';
 
 /**
  * Install IDs, blocks, bans and the stranger-clip opt-in, against a live server:
@@ -37,29 +37,6 @@ const OWN_PORT = 25999;
 /** BelaRoom's refusal of a second seat from one network at a public table. */
 const SAME_ORIGIN_CODE = 4300;
 const newId = () => randomBytes(16).toString('hex');
-
-// The address each client claims to come from. Colyseus reads the address off
-// both the matchmake HTTP call and the socket upgrade (X-Real-IP first), so the
-// header goes on both: colyseus.js posts through the global fetch and opens its
-// socket through globalThis.WebSocket - both bound when the SDK loads, which
-// is why the swap comes before the import.
-let claimedIp = '10.1.0.1';
-class SpoofingWebSocket extends WsWebSocket {
-  constructor(url: string | URL, protocols?: string | string[] | WsWebSocket.ClientOptions) {
-    // ws takes an object second argument as its options: merge the header into whatever the SDK passed.
-    const isProto = typeof protocols === 'string' || Array.isArray(protocols);
-    const opts = (!isProto && protocols && typeof protocols === 'object' ? protocols : {}) as WsWebSocket.ClientOptions;
-    super(url, isProto ? (protocols as string | string[]) : undefined, { ...opts, headers: { ...(opts.headers ?? {}), 'x-real-ip': claimedIp } });
-  }
-}
-(globalThis as { WebSocket: unknown }).WebSocket = SpoofingWebSocket;
-const realFetch = globalThis.fetch;
-globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-  const headers = new Headers(init?.headers ?? {});
-  headers.set('x-real-ip', claimedIp);
-  return realFetch(input, { ...init, headers });
-}) as typeof fetch;
-const { Client } = await import('colyseus.js');
 
 interface Side {
   room: Room;
@@ -144,7 +121,7 @@ async function main(): Promise<void> {
   const base = { gifts: true, voice: true, receipts: true, proto: 1, appVersion: 'smoke' };
   let n = 1;
   const fromNewAddress = () => {
-    claimedIp = `10.1.0.${++n}`;
+    claimIp(`10.1.0.${++n}`);
   };
 
   try {

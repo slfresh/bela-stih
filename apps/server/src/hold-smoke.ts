@@ -21,7 +21,7 @@ import { MSG, ROOM_NAME, type RoomMessage } from './protocol';
  *    mid-match gets their own seat back instead of the lobby.
  *
  *   npm run start --workspace @belot/server        # in one terminal
- *   npx tsx apps/server/src/hold-smoke.ts          # in another (about two minutes)
+ *   npx tsx apps/server/src/hold-smoke.ts          # in another (a bit over a minute)
  */
 
 const ENDPOINT = process.env.SERVER_URL ?? 'ws://localhost:2567';
@@ -71,6 +71,52 @@ async function drive(sides: Seatside[], done: () => boolean, ms: number): Promis
   return done();
 }
 
+/**
+ * Quick play, at a table of its own: nothing here touches the private table's
+ * checks, so main() runs the two side by side - the wait past the old 60 s
+ * hold is real time and is most of what this smoke takes.
+ */
+async function quickPlayChecks(client: Client, P: Seatside, check: (ok: boolean, what: string) => void): Promise<void> {
+  // ---- quick play is unchanged ------------------------------------------------------
+  // One player: a public table refuses a second seat from the same address
+  // (the anti-cheat rule), and one person is enough to show what matters.
+  wire(await client.create(ROOM_NAME, { name: 'Stranac', gifts: true }), P);
+  await wait(500);
+  check(P.last?.private === undefined, 'a quick-play table is not private');
+  check(/^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{5}$/.test(P.room.roomId), `but its code is as readable (${P.room.roomId})`);
+  P.room.send('clock', { seconds: 90 });
+  await wait(300);
+  check(P.last?.turnSeconds === 30, 'and its clock cannot be changed');
+  P.room.send('start', {});
+  await wait(800);
+  P.room.send('pause', {});
+  await wait(400);
+  check(P.last?.hold === undefined, 'quick play cannot be paused');
+  P.room.send('away', {});
+  await wait(400);
+  check(P.last?.hold === undefined, 'nor is anyone waited for there when their app goes to the background');
+  const pToken = P.room.reconnectionToken;
+  const pHand = P.view?.hand.length ?? -1;
+  await P.room.leave(false).catch(() => {});
+
+  // ---- the bug itself: back after more than a minute -------------------------------
+  console.log('[hold-smoke] the quick-play player is off the line; waiting past the old 60 s hold...');
+  await wait(65_000);
+  try {
+    wire(await client.reconnect(pToken), P);
+    await wait(900);
+    check(P.view !== null && P.last?.status === 'playing', 'back after 65 s: at the table, not the lobby');
+    check(P.last?.seats[P.seat]?.bot === false, 'in their own seat, as a person again');
+    // Quick play does not wait: a bot played their cards meanwhile.
+    check(P.view?.phase === 'DEAL_OVER' || (P.view?.hand.length ?? 99) < pHand, `a bot played for them while they were away (hand ${pHand} -> ${P.view?.hand.length}, ${P.view?.phase})`);
+    if (P.view?.phase === 'DEAL_OVER') {
+      check((P.last?.nextMsLeft ?? 0) > 0, 'and the scored deal counts down again now someone is back');
+    }
+  } catch (err) {
+    check(false, `back after 65 s: the reconnect was refused (${(err as Error).message})`);
+  }
+}
+
 async function main(): Promise<void> {
   const failures: string[] = [];
   const check = (ok: boolean, what: string) => {
@@ -79,6 +125,8 @@ async function main(): Promise<void> {
   };
   const client = new Client(ENDPOINT);
   console.log(`[hold-smoke] ${ENDPOINT}`);
+  const P = side();
+  const quickPlay = quickPlayChecks(client, P, check);
 
   // ---- the clock, chosen before the start -------------------------------------
   const A = side();
@@ -198,29 +246,6 @@ async function main(): Promise<void> {
   const took = Date.now() - t0;
   check(dealt && took > 11_000 && took < 16_000, `and after it, nobody pressing, the deal starts by itself (${took} ms)`);
 
-  // ---- quick play is unchanged ------------------------------------------------------
-  // One player: a public table refuses a second seat from the same address
-  // (the anti-cheat rule), and one person is enough to show what matters.
-  const P = side();
-  wire(await client.create(ROOM_NAME, { name: 'Stranac', gifts: true }), P);
-  await wait(500);
-  check(P.last?.private === undefined, 'a quick-play table is not private');
-  check(/^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{5}$/.test(P.room.roomId), `but its code is as readable (${P.room.roomId})`);
-  P.room.send('clock', { seconds: 90 });
-  await wait(300);
-  check(P.last?.turnSeconds === 30, 'and its clock cannot be changed');
-  P.room.send('start', {});
-  await wait(800);
-  P.room.send('pause', {});
-  await wait(400);
-  check(P.last?.hold === undefined, 'quick play cannot be paused');
-  P.room.send('away', {});
-  await wait(400);
-  check(P.last?.hold === undefined, 'nor is anyone waited for there when their app goes to the background');
-  const pToken = P.room.reconnectionToken;
-  const pHand = P.view?.hand.length ?? -1;
-  await P.room.leave(false).catch(() => {});
-
   // ---- the acting host ----------------------------------------------------------------
   const H = side();
   const G = side();
@@ -234,22 +259,7 @@ async function main(): Promise<void> {
   await wait(300);
   check(G.last?.turnSeconds === 90, 'and pick the clock');
 
-  // ---- the bug itself: back after more than a minute -------------------------------
-  console.log('[hold-smoke] the quick-play player has been away since before the host check; waiting past the old 60 s hold...');
-  await wait(65_000);
-  try {
-    wire(await client.reconnect(pToken), P);
-    await wait(900);
-    check(P.view !== null && P.last?.status === 'playing', 'back after 65 s: at the table, not the lobby');
-    check(P.last?.seats[P.seat]?.bot === false, 'in their own seat, as a person again');
-    // Quick play does not wait: a bot played their cards meanwhile.
-    check(P.view?.phase === 'DEAL_OVER' || (P.view?.hand.length ?? 99) < pHand, `a bot played for them while they were away (hand ${pHand} -> ${P.view?.hand.length}, ${P.view?.phase})`);
-    if (P.view?.phase === 'DEAL_OVER') {
-      check((P.last?.nextMsLeft ?? 0) > 0, 'and the scored deal counts down again now someone is back');
-    }
-  } catch (err) {
-    check(false, `back after 65 s: the reconnect was refused (${(err as Error).message})`);
-  }
+  await quickPlay;
 
   console.log(failures.length === 0 ? '[hold-smoke] PASS' : `[hold-smoke] FAIL (${failures.length})`);
   for (const s of [A, B, P, H, G]) void s.room?.leave(true).catch(() => {});
