@@ -74,3 +74,15 @@
 		file_server
 	}
 }
+
+# The chess app's game server, a project of its own on the same machine. It runs
+# outside Docker, on Docker's inner address, and counts callers by the address
+# Caddy passes on. Leaving this out of a deploy cuts all friend games off.
+chess.belastih.com {
+	reverse_proxy 172.17.0.1:8787
+	# Without this, Caddy logs the address of everybody who calls while the
+	# chess server restarts.
+	handle_errors {
+		respond "{err.status_code}" {err.status_code}
+	}
+}
